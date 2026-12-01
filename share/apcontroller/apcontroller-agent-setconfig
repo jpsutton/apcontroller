@@ -35,6 +35,230 @@ function wifi_add() {
 	uci set wireless."$SEC".key="$KEY"
 	uci set wireless."$SEC".hidden="${HIDDEN:-0}"
 	uci set wireless."$SEC".isolate="${ISOLATE:-0}"
+	wifi_steer "$SEC"
+}
+
+# --- Band steering (usteer + 802.11k/v) ------------------------------------
+#
+# wpad-basic-* (the stock default) has 802.11k (RRM) but is built without
+# 802.11v (WNM): hostapd rejects `bss_transition` and the whole radio stays
+# down. So bss_transition is only written when a full wpad is installed, and
+# removed otherwise (e.g. after a sysupgrade reverted wpad to basic).
+
+STEER_WNM=0
+USTEER_TOUCHED=0
+
+function pkg_mgr() {
+	if command -v apk >/dev/null 2>&1; then
+		echo apk
+	elif command -v opkg >/dev/null 2>&1; then
+		echo opkg
+	fi
+}
+
+function pkg_installed() {
+	case "$(pkg_mgr)" in
+		apk) apk info -e "$1" >/dev/null 2>&1 ;;
+		opkg) opkg list-installed "$1" 2>/dev/null | grep -q "^$1 " ;;
+		*) return 1 ;;
+	esac
+}
+
+# Echo the installed wpad/hostapd package name, or nothing.
+function installed_wpad() {
+	local P
+	for P in wpad-basic-mbedtls wpad-basic-openssl wpad-basic-wolfssl wpad-basic wpad-mini \
+		hostapd-basic-mbedtls hostapd-basic-openssl hostapd-basic-wolfssl hostapd-basic hostapd-mini \
+		wpad-mbedtls wpad-openssl wpad-wolfssl wpad \
+		hostapd-mbedtls hostapd-openssl hostapd-wolfssl hostapd; do
+		if pkg_installed "$P"; then
+			echo "$P"
+			return 0
+		fi
+	done
+	return 1
+}
+
+# Replace basic wpad $1 with full variant $2 in a way that keeps the old one
+# when the new one cannot be installed. All downloads happen before anything
+# is removed: `apk add FULL !BASIC` on its own purges BASIC first and then
+# fails mid-transaction if the feed is unreachable, leaving no hostapd.
+function swap_wpad() {
+	local BASIC=$1 FULL=$2 IPK OLD RC C=/tmp/apctl-apkcache
+	case "$(pkg_mgr)" in
+		apk)
+			# Pre-download into a private cache (this fetches the packages of
+			# the whole world, a few MiB in tmpfs), then install offline.
+			rm -rf "$C"
+			mkdir -p "$C"
+			RC=1
+			if apk --cache-dir "$C" update >/dev/null 2>&1 &&
+				apk --cache-dir "$C" cache download --add-dependencies "$FULL" "!$BASIC" >/dev/null 2>&1; then
+				apk --cache-dir "$C" add --no-network "$FULL" "!$BASIC" >/dev/null 2>&1
+				RC=$?
+			fi
+			rm -rf "$C"
+			if [ "$RC" -ne 0 ]; then
+				pkg_installed "$BASIC" || pkg_installed "$FULL" ||
+					echo "steering: WARNING: $BASIC was removed but $FULL is not installed"
+				return 1
+			fi
+			;;
+		opkg)
+			rm -f /tmp/apctl-ipk/*.ipk
+			mkdir -p /tmp/apctl-ipk
+			( cd /tmp/apctl-ipk && opkg download "$FULL" && opkg download "$BASIC" ) >/dev/null 2>&1 || return 1
+			IPK=$(ls /tmp/apctl-ipk/"${FULL}"_*.ipk 2>/dev/null | head -1)
+			OLD=$(ls /tmp/apctl-ipk/"${BASIC}"_*.ipk 2>/dev/null | head -1)
+			[ -n "$IPK" ] && [ -n "$OLD" ] || return 1
+			opkg remove "$BASIC" >/dev/null 2>&1 || return 1
+			if ! opkg install "$IPK" >/dev/null 2>&1; then
+				opkg install "$OLD" >/dev/null 2>&1
+				rm -rf /tmp/apctl-ipk
+				return 1
+			fi
+			rm -rf /tmp/apctl-ipk
+			;;
+		*) return 1 ;;
+	esac
+	if [ -x /etc/init.d/wpad ]; then
+		/etc/init.d/wpad enable
+		/etc/init.d/wpad restart
+	fi
+	return 0
+}
+
+# True when the running hostapd build supports 802.11v (WNM). wpad-basic-*
+# lacks the wnm_sleep_mode config key; full builds have it. Probing the binary
+# works on images that ship without a package manager.
+function wpad_has_wnm() {
+	local B
+	B=$(readlink -f /usr/sbin/hostapd 2>/dev/null)
+	[ -n "$B" ] && [ -f "$B" ] && grep -q wnm_sleep_mode "$B"
+}
+
+function have_usteer() {
+	command -v usteerd >/dev/null 2>&1
+}
+
+# Recompute 802.11v support without touching packages.
+function detect_wnm() {
+	if wpad_has_wnm; then
+		STEER_WNM=1
+	else
+		STEER_WNM=0
+	fi
+}
+
+# Make sure usteer and a WNM-capable wpad are present; sets STEER_WNM.
+# Failures are reported but never abort the deploy: the SSIDs still get
+# 802.11k, which every wpad variant supports. Nothing is installed when both
+# are already there (the controller's firmware image ships them).
+function ensure_steering_pkgs() {
+	local PM WPAD FULL
+	detect_wnm
+	[ "$STEER_WNM" -eq 1 ] && have_usteer && return 0
+
+	PM=$(pkg_mgr)
+	if [ -z "$PM" ]; then
+		echo "steering: no package manager and usteer/full wpad missing; flash the controller image"
+		return 0
+	fi
+	# APs on an isolated management network cannot reach the feed; trying
+	# would only burn the deploy timeout.
+	if ! ip route 2>/dev/null | grep -q '^default'; then
+		echo "steering: no default route, cannot install usteer/full wpad; flash the controller image"
+		return 0
+	fi
+	if [ "$PM" = apk ]; then
+		apk update >/dev/null 2>&1
+	else
+		opkg update >/dev/null 2>&1
+	fi
+
+	if [ "$STEER_WNM" -ne 1 ]; then
+		WPAD=$(installed_wpad)
+		case "$WPAD" in
+			*-basic*|*-mini*)
+				FULL=$(echo "$WPAD" | sed 's/-basic//; s/-mini//')
+				if swap_wpad "$WPAD" "$FULL"; then
+					echo "steering: replaced $WPAD with $FULL"
+				else
+					echo "steering: could not install $FULL; 802.11v disabled"
+				fi
+				;;
+			*)
+				echo "steering: unrecognised wpad package '${WPAD}'; 802.11v disabled"
+				;;
+		esac
+		detect_wnm
+	fi
+
+	if ! have_usteer; then
+		if [ "$PM" = apk ]; then
+			apk add usteer >/dev/null 2>&1
+		else
+			opkg install usteer >/dev/null 2>&1
+		fi
+		if have_usteer; then
+			echo "steering: installed usteer"
+		else
+			echo "steering: could not install usteer"
+		fi
+	fi
+}
+
+# Apply or clear the 802.11k/v options on wifi-iface $1 from the current
+# entry's $steering value.
+function wifi_steer() {
+	local SEC=$1
+	if [ "${steering:-0}" -eq 1 ]; then
+		uci set wireless."$SEC".ieee80211k=1
+		if [ "$STEER_WNM" -eq 1 ]; then
+			uci set wireless."$SEC".bss_transition=1
+		else
+			uci -q del wireless."$SEC".bss_transition
+		fi
+	else
+		uci -q del wireless."$SEC".ieee80211k
+		uci -q del wireless."$SEC".bss_transition
+	fi
+}
+
+# Add/remove SSID $1 in usteer's ssid_list ($2 = 1 to add). Only edits a
+# usteer config this agent created or already manages (apctl_managed=1), so
+# an operator's hand-written usteer setup is left alone when steering is off.
+function usteer_ssid() {
+	local SSID=$1 ON=$2
+	if [ ! -e /etc/config/usteer ]; then
+		[ "$ON" -eq 1 ] && have_usteer || return 0
+		touch /etc/config/usteer
+	fi
+	if [ "$ON" -eq 1 ]; then
+		uci -q get usteer.@usteer[0] >/dev/null || uci add usteer usteer >/dev/null
+		uci -q del_list usteer.@usteer[0].ssid_list="$SSID"
+		uci add_list usteer.@usteer[0].ssid_list="$SSID"
+		uci set usteer.@usteer[0].apctl_managed=1
+		USTEER_TOUCHED=1
+	elif [ "$(uci -q get usteer.@usteer[0].apctl_managed)" = "1" ]; then
+		uci -q del_list usteer.@usteer[0].ssid_list="$SSID"
+		USTEER_TOUCHED=1
+	fi
+}
+
+# Commit usteer changes and start/stop the daemon to match the SSID list.
+function usteer_apply() {
+	[ "$USTEER_TOUCHED" -eq 1 ] || return 0
+	[ -n "$(uci -q get usteer.@usteer[0].network)" ] || uci set usteer.@usteer[0].network=lan
+	uci commit usteer
+	[ -x /etc/init.d/usteer ] || return 0
+	if [ -n "$(uci -q get usteer.@usteer[0].ssid_list)" ]; then
+		/etc/init.d/usteer enable
+		/etc/init.d/usteer restart
+	else
+		/etc/init.d/usteer stop
+		/etc/init.d/usteer disable
+	fi
 }
 
 function wifi_update() {
@@ -61,6 +285,7 @@ function wifi_update() {
 	uci set wireless."$SEC".key="$KEY"
 	uci set wireless."$SEC".hidden="${HIDDEN:-0}"
 	uci set wireless."$SEC".isolate="${ISOLATE:-0}"
+	wifi_steer "$SEC"
 }
 
 # Echo the uci section reference of the `config device` whose name matches $1
@@ -210,8 +435,15 @@ json_get_var trunk_port trunk_port
 json_get_var mgmt_vlan mgmt_vlan
 json_get_var dumb_ap dumb_ap
 json_get_var rollback_secs rollback_secs
+json_get_var band_steering band_steering
 [ -n "$mgmt_vlan" ] || mgmt_vlan=1
 [ -n "$rollback_secs" ] || rollback_secs=180
+
+if [ "${band_steering:-0}" -eq 1 ]; then
+	ensure_steering_pkgs
+else
+	detect_wnm
+fi
 
 if [ "${dumb_ap:-1}" -eq 1 ]; then
 	for _svc in dnsmasq odhcpd firewall; do
@@ -266,7 +498,9 @@ json_select "wifis"
 IDX=1
 while json_is_a $IDX object; do
 	json_select $IDX
-	json_get_vars enabled band network ssid encryption key hidden isolate
+	json_get_vars enabled band network ssid encryption key hidden isolate steering
+	[ -n "$steering" ] || steering=0
+	usteer_ssid "$ssid" "$steering"
 
 	[ -e /tmp/apcontroller.user ] && sh /tmp/apcontroller-agent-as "$enabled" "$ssid" "$band" "$network"
 
@@ -326,6 +560,10 @@ done
 if [ $NEEDCOMMIT -eq 1 ]; then
 	uci commit wireless
 fi
+
+# usteer follows hostapd instances over ubus, so restarting it before the
+# wireless reload below is fine.
+usteer_apply
 
 # Apply. When the bridge/VLAN config changed, the network restart can flap the
 # management link, so defer it to a detached runner (with a short delay) that

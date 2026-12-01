@@ -1,6 +1,27 @@
-# OCI image: FastAPI backend + built SPA + OpenWrt agent payloads for SSH push.
+# OCI image: FastAPI backend + built SPA + OpenWrt agent payloads for SSH push
+# + the controller's OpenWrt firmware images.
 # Tip: for reproducible/pinned builds, replace the tags below with digests
 # (e.g. node:22-alpine@sha256:... and python:3.12-slim@sha256:...).
+
+# Keep these defaults equal to firmware/config.sh; the firmware build refuses
+# to run on a mismatched ImageBuilder. CI passes the values from config.sh.
+ARG OPENWRT_RELEASE=25.12.4
+ARG OPENWRT_TARGET=ramips-mt7621
+
+# Controller firmware (firmware/config.sh). The ImageBuilder is amd64-only and
+# its output is architecture-independent, so it always runs on the build host.
+FROM --platform=$BUILDPLATFORM openwrt/imagebuilder:${OPENWRT_TARGET}-${OPENWRT_RELEASE} AS firmware
+# Version written to /etc/apctl-image; CI and build.sh pass
+# <openwrt-release>-apctl.<git-sha>.
+ARG FIRMWARE_VERSION=unversioned
+COPY firmware/config.sh firmware/imagebuilder-build.sh /apctl-firmware/
+RUN sh /apctl-firmware/imagebuilder-build.sh /builder/apctl-out "$FIRMWARE_VERSION"
+
+# Every firmware build output (incl. -factory.bin for first installs over
+# vendor firmware); exported with `--target firmware-artifacts --output`.
+FROM scratch AS firmware-artifacts
+COPY --from=firmware /builder/apctl-out/ /
+
 FROM node:22-alpine AS frontend
 WORKDIR /build
 # Copy the lockfile and use `npm ci` for a reproducible install from it.
@@ -28,9 +49,12 @@ COPY share/apcontroller/ /app/share/apcontroller/
 RUN test -f /app/share/apcontroller/apcontroller-agent \
     && test -f /app/share/apcontroller/apcontroller-agent-setconfig
 COPY --from=frontend /build/dist /app/static
+# Only what the controller flashes: sysupgrade images and their manifest.
+COPY --from=firmware /builder/apctl-out/manifest.json /builder/apctl-out/*-sysupgrade.bin /app/firmware/
 
 ENV APCTRL_BUNDLE_PATH=/app/share/apcontroller
 ENV APCTRL_STATIC_DIR=/app/static
+ENV APCTRL_FIRMWARE_DIR=/app/firmware
 ENV APCTRL_CONFIG_PATH=/data/config.json
 ENV APCTRL_STATE_DIR=/data
 # The container binds all interfaces; container network isolation means host

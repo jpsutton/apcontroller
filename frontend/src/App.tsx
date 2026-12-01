@@ -3,6 +3,7 @@ import { apiGet, apiGetText, apiPost, apiPostJson, apiPutJson } from "./api";
 import { safeHref } from "./url";
 import type {
   ActivityPoint,
+  FirmwareInfo,
   ClientRow,
   GlobalSection,
   Group,
@@ -395,6 +396,22 @@ function DevicesTab({
                     type="button"
                     className="sm"
                     disabled={disabled}
+                    onClick={() =>
+                      setModal(
+                        <FirmwarePanel
+                          hostId={h.id}
+                          label={`${h.name || h.id} (${h.ipaddr})`}
+                          onClose={() => setModal(null)}
+                        />,
+                      )
+                    }
+                  >
+                    Firmware
+                  </button>
+                  <button
+                    type="button"
+                    className="sm"
+                    disabled={disabled}
                     onClick={async () => {
                       const scr = await apiGet<{ scripts: { file: string; description: string; warn: number }[] }>(
                         "/api/v1/scripts",
@@ -468,6 +485,82 @@ function DevicesTab({
         />
       )}
     </section>
+  );
+}
+
+// Shows what an AP runs and sysupgrades it to the controller image (settings kept).
+function FirmwarePanel({ hostId, label, onClose }: { hostId: string; label: string; onClose: () => void }) {
+  const path = `/api/v1/hosts/${encodeURIComponent(hostId)}/firmware`;
+  const [info, setInfo] = useState<FirmwareInfo | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState("");
+
+  useEffect(() => {
+    apiGet<FirmwareInfo>(path)
+      .then(setInfo)
+      .catch((e: Error) => setError(e.message));
+  }, [path]);
+
+  const flash = async () => {
+    if (!info?.available_version) return;
+    const msg =
+      `Sysupgrade ${label} to ${info.available_version}?\n\n` +
+      "The AP keeps its settings, writes flash and reboots; it is offline for a few minutes. " +
+      "Do not power it off during the upgrade.";
+    if (!window.confirm(msg)) return;
+    setBusy(true);
+    setError("");
+    try {
+      const r = await apiPostJson<{ stdout: string }>(`${path}/flash${info.up_to_date ? "?force=true" : ""}`);
+      setResult(r.stdout);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div>
+      <h3>Firmware: {label}</h3>
+      {!info && !error && (
+        <div className="ping-loading">
+          <span className="throbber" />
+          Checking&hellip;
+        </div>
+      )}
+      {info && (
+        <table>
+          <tbody>
+            <tr>
+              <td>Model</td>
+              <td>
+                {info.model} ({info.board_name})
+              </td>
+            </tr>
+            <tr>
+              <td>Running</td>
+              <td>{info.managed_version ?? `stock OpenWrt ${info.release}`}</td>
+            </tr>
+            <tr>
+              <td>Controller image</td>
+              <td>{info.available_version ?? "none for this board"}</td>
+            </tr>
+          </tbody>
+        </table>
+      )}
+      {error && <p className="err">{error}</p>}
+      {result && <pre style={{ whiteSpace: "pre-wrap" }}>{result}</pre>}
+      {info?.available_version && !result && (
+        <button type="button" className="btn-positive" disabled={busy} onClick={flash}>
+          {busy ? "Uploading\u2026" : info.up_to_date ? "Reflash same version" : "Flash controller image"}
+        </button>
+      )}{" "}
+      <button type="button" onClick={onClose}>
+        Close
+      </button>
+    </div>
   );
 }
 
@@ -669,6 +762,7 @@ function WifiTab({ cfg, onSave }: { cfg: RootConfig; onSave: (c: RootConfig) => 
             key: "",
             hidden: false,
             isolate: false,
+            steering: false,
             network: "lan",
             vlan: "",
           };
@@ -789,6 +883,20 @@ function WifiTab({ cfg, onSave }: { cfg: RootConfig; onSave: (c: RootConfig) => 
               onChange={(e) => setEditing({ ...editing, isolate: e.target.checked })}
             />{" "}
             Isolate clients
+          </label>
+          <label
+            title={
+              "Enables 802.11k/v and usteer for this SSID. On first deploy the AP installs " +
+              "usteer and swaps wpad-basic for the full wpad (needs package feed access; " +
+              "Wi-Fi restarts). A later sysupgrade reverts wpad: redeploy afterwards."
+            }
+          >
+            <input
+              type="checkbox"
+              checked={editing.steering ?? false}
+              onChange={(e) => setEditing({ ...editing, steering: e.target.checked })}
+            />{" "}
+            Band steering (usteer, 802.11k/v)
           </label>
           <label>Network</label>
           <select

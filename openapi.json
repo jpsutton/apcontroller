@@ -564,6 +564,131 @@
         }
       }
     },
+    "/api/v1/hosts/{host_id}/firmware": {
+      "get": {
+        "summary": "Api Host Firmware",
+        "operationId": "api_host_firmware_api_v1_hosts__host_id__firmware_get",
+        "parameters": [
+          {
+            "name": "host_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Host Id"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Api Host Firmware Api V1 Hosts  Host Id  Firmware Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/hosts/{host_id}/firmware/flash": {
+      "post": {
+        "summary": "Api Host Firmware Flash",
+        "description": "Sysupgrade the host to the controller image for its board (settings kept).",
+        "operationId": "api_host_firmware_flash_api_v1_hosts__host_id__firmware_flash_post",
+        "parameters": [
+          {
+            "name": "host_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Host Id"
+            }
+          },
+          {
+            "name": "force",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Force"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Api Host Firmware Flash Api V1 Hosts  Host Id  Firmware Flash Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/hosts/{host_id}/scripts/{script_name}/run": {
       "post": {
         "summary": "Api Run Script",
@@ -1089,6 +1214,11 @@
           "isolate": {
             "type": "boolean",
             "title": "Isolate",
+            "default": false
+          },
+          "steering": {
+            "type": "boolean",
+            "title": "Steering",
             "default": false
           },
           "network": {

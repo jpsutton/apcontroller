@@ -4,6 +4,11 @@ name: Build and publish image
 # at ghcr.io/<owner>/<repo>. Runs the backend tests and a frontend build first
 # as a gate. Pull requests build the image (amd64) to validate the Dockerfile
 # but do not push.
+#
+# The controller's OpenWrt firmware (firmware/config.sh) is built here too, in
+# the Dockerfile's firmware stage, and ships inside the image. On v* tags the
+# same build output (verified against the pushed image) is attached to a
+# GitHub Release. Release assets only ever come from this workflow.
 
 on:
   push:
@@ -61,10 +66,21 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      # contents: write is only used on v* tags, to create the GitHub Release.
+      contents: write
       packages: write
     steps:
       - uses: actions/checkout@v4
+
+      - name: Read firmware config
+        id: fw
+        run: |
+          . firmware/config.sh
+          {
+            echo "release=$OPENWRT_RELEASE"
+            echo "target=$OPENWRT_TARGET"
+            echo "version=${OPENWRT_RELEASE}-apctl.${GITHUB_SHA::7}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -96,10 +112,32 @@ jobs:
             org.opencontainers.image.title=AP Controller
             org.opencontainers.image.description=Standalone controller for OpenWrt access points (FastAPI + React)
 
-      - name: Build and push
+      # Build the firmware stage once and export every output file. The image
+      # build below reuses this builder's cached firmware layer, so the files
+      # shipped in the image are these same bytes (checked after the push).
+      - name: Build firmware
         uses: docker/build-push-action@v6
         with:
           context: .
+          target: firmware-artifacts
+          platforms: linux/amd64
+          build-args: |
+            OPENWRT_RELEASE=${{ steps.fw.outputs.release }}
+            OPENWRT_TARGET=${{ steps.fw.outputs.target }}
+            FIRMWARE_VERSION=${{ steps.fw.outputs.version }}
+          outputs: type=local,dest=firmware-out
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          build-args: |
+            OPENWRT_RELEASE=${{ steps.fw.outputs.release }}
+            OPENWRT_TARGET=${{ steps.fw.outputs.target }}
+            FIRMWARE_VERSION=${{ steps.fw.outputs.version }}
           # PRs validate the build on amd64 only (fast); pushes go multi-arch.
           platforms: ${{ github.event_name == 'pull_request' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
           push: ${{ github.event_name != 'pull_request' }}
@@ -110,3 +148,30 @@ jobs:
           sbom: false
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Verify image firmware matches build output
+        if: github.event_name != 'pull_request'
+        env:
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}@${{ steps.build.outputs.digest }}
+        run: |
+          docker run --rm --platform linux/amd64 --entrypoint cat "$IMAGE" /app/firmware/manifest.json > image-manifest.json
+          diff -u firmware-out/manifest.json image-manifest.json
+          (cd firmware-out && sha256sum -c sha256sums)
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+        run: |
+          cat > release-notes.md <<EOF
+          Controller image: \`${IMAGE}:${GITHUB_REF_NAME#v}\`
+
+          Firmware \`${{ steps.fw.outputs.version }}\` (OpenWrt ${{ steps.fw.outputs.release }}, ${{ steps.fw.outputs.target }}), built by this workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+
+          > [!WARNING]
+          > The firmware images are built for the author's particular hardware only (TP-Link EAP610(US) Ver:3.6, OpenWrt profile tplink_eap613-v1). Do not flash them on any other model or hardware revision; a wrong image can brick an access point. See the README.
+          EOF
+          gh release create "$GITHUB_REF_NAME" firmware-out/* \
+            --verify-tag --title "$GITHUB_REF_NAME" \
+            --notes-file release-notes.md --generate-notes

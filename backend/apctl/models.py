@@ -127,6 +127,10 @@ class Wifi(BaseModel):
     key: str = ""
     hidden: bool = False
     isolate: bool = False
+    # Band/client steering: advertise 802.11k (and 802.11v where the AP's
+    # hostapd build supports it) and hand the SSID to usteer. The agent
+    # installs usteer and the full wpad on the AP when they are missing.
+    steering: bool = False
     network: str = "lan"
     # References a Vlan.id. Empty means the untagged management network above.
     vlan: str = ""

@@ -41,3 +41,22 @@ def test_unreferenced_vlan_is_omitted() -> None:
     doc = build_deploy_document(cfg, cfg.groups[0], cfg.hosts[0])
     names = {v["name"] for v in doc["vlans"]}
     assert names == {"vlan10"}
+
+
+def test_steering_flags() -> None:
+    cfg = _cfg()
+    doc = build_deploy_document(cfg, cfg.groups[0], cfg.hosts[0])
+    assert doc["band_steering"] == 0
+    assert all(w["steering"] == 0 for w in doc["wifis"])
+
+    cfg.wifis[0].steering = True
+    doc = build_deploy_document(cfg, cfg.groups[0], cfg.hosts[0])
+    assert doc["band_steering"] == 1
+    assert {w["steering"] for w in doc["wifis"] if w["ssid"] == "Mgmt"} == {1}
+    assert {w["steering"] for w in doc["wifis"] if w["ssid"] == "Guest"} == {0}
+
+
+def test_steering_defaults_off_for_existing_configs() -> None:
+    # Configs saved before the field existed load with steering disabled.
+    w = Wifi.model_validate({"id": "wifi9", "ssid": "Old"})
+    assert w.steering is False
