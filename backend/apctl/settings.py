@@ -55,6 +55,10 @@ class Settings(BaseSettings):
     static_dir: Annotated[Path | None, BeforeValidator(_path_or_none)] = None
     """If set, serve SPA index.html from this directory at /."""
 
+    firmware_dir: Annotated[Path | None, BeforeValidator(_path_or_none)] = None
+    """Build output of firmware/build.sh (manifest.json + sysupgrade images),
+    e.g. firmware/out/latest. Unset disables the firmware flash endpoints."""
+
     def resolved_state_dir(self) -> Path:
         return (self.state_dir or self.config_path.parent).resolve()
 

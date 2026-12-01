@@ -16,6 +16,14 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
 from apctl.deploy_service import deploy_group
+from apctl.firmware_service import (
+    FirmwareError,
+    FirmwareImage,
+    flash_host,
+    image_for_board,
+    inspect_host,
+    load_manifest,
+)
 from apctl.models import RootConfig
 from apctl.poll_service import poll_all
 from apctl.scripts_service import list_scripts
@@ -233,6 +241,72 @@ async def api_ping(request: Request, host_id: str) -> dict:
         timeout=20,
     )
     return {"code": code, "stdout": out, "stderr": err}
+
+
+def _host_or_404(cfg: RootConfig, host_id: str):
+    host = next((h for h in cfg.hosts if h.id == host_id), None)
+    if not host:
+        raise HTTPException(404, "Unknown host")
+    if not host.ipaddr or not host.username:
+        raise HTTPException(400, "Host has no address or username")
+    return host
+
+
+def _firmware_images(settings: Settings) -> list[FirmwareImage]:
+    if not settings.firmware_dir:
+        raise HTTPException(404, "Firmware flashing is not configured (APCTRL_FIRMWARE_DIR)")
+    try:
+        return load_manifest(settings.firmware_dir)
+    except FirmwareError as e:
+        raise HTTPException(500, str(e)) from e
+
+
+@router.get("/hosts/{host_id}/firmware")
+async def api_host_firmware(request: Request, host_id: str) -> dict:
+    settings = get_settings(request)
+    host = _host_or_404(get_store(request).load(), host_id)
+    images = _firmware_images(settings)
+    try:
+        fw = await inspect_host(host, ssh_cfg=_ssh_cfg(settings))
+    except FirmwareError as e:
+        raise HTTPException(502, str(e)) from e
+    image = image_for_board(images, fw.board_name)
+    return {
+        "board_name": fw.board_name,
+        "model": fw.model,
+        "release": fw.release,
+        "managed_version": fw.managed_version,
+        "available_version": image.version if image else None,
+        "up_to_date": bool(image and fw.managed_version == image.version),
+    }
+
+
+@router.post("/hosts/{host_id}/firmware/flash")
+async def api_host_firmware_flash(
+    request: Request,
+    host_id: str,
+    force: bool = Query(False),
+) -> dict:
+    """Sysupgrade the host to the controller image for its board (settings kept)."""
+    settings = get_settings(request)
+    host = _host_or_404(get_store(request).load(), host_id)
+    images = _firmware_images(settings)
+    lock: asyncio.Lock = request.app.state.deploy_lock
+    if lock.locked():
+        raise HTTPException(409, "A deploy or flash is already in progress")
+    async with lock:
+        ssh_cfg = _ssh_cfg(settings)
+        try:
+            fw = await inspect_host(host, ssh_cfg=ssh_cfg)
+            image = image_for_board(images, fw.board_name)
+            if not image:
+                raise HTTPException(409, f"No controller image for board {fw.board_name}")
+            if fw.managed_version == image.version and not force:
+                raise HTTPException(409, f"Already running {image.version}")
+            out = await flash_host(host, image, ssh_cfg=ssh_cfg)
+        except FirmwareError as e:
+            raise HTTPException(502, str(e)) from e
+    return {"stdout": out, "stderr": ""}
 
 
 class ScriptRunResult(BaseModel):

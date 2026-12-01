@@ -23,6 +23,8 @@ This standalone port is released under the same **GNU GPLv3** license as the ori
 - Scheduled polling (same SSH/`apcontroller-agent` flow as the original `/usr/bin/apcontroller`).
 - Deploy to groups (same JSON + `apcontroller-agent-setconfig` flow as `apcontroller-sendconfig`).
 - Per-device ping, activity log, and script execution.
+- Optional per-SSID band steering (usteer + 802.11k/v); see [Band steering](#band-steering).
+- Stripped-down OpenWrt image for managed APs, built in CI, with sysupgrade from the UI. **Built for the author's particular AP hardware only**; see [Controller firmware image](#controller-firmware-image).
 
 ## Quick start (development)
 
@@ -202,6 +204,94 @@ root on every managed AP, so treat it as sensitive infrastructure.
 - Config and on-disk artifacts are written `0600`; run the service as an
   unprivileged user (the container and systemd unit already do).
 
+## Band steering
+
+Tick **Band steering** on a Wi‑Fi definition to steer its clients between
+bands (and between APs) with OpenWrt's `usteer` daemon. Put the SSID on both
+`2g` and `5g`. Steering needs `usteer` and a full hostapd build with 802.11v
+(`hostapd-*` or `wpad-*`, not the stock `wpad-basic-*`). The
+[controller firmware image](#controller-firmware-image) ships both, which is
+the intended setup for APs without internet access.
+
+On deploy, the agent does the following on each AP:
+
+1. If any SSID in the group has steering on and `usteer` or 802.11v support
+   is missing, it tries to install them. This only happens when the AP has a
+   package manager and a default route. It swaps `wpad-basic-*` for the full
+   variant, downloading every package first, so an unreachable feed leaves the
+   basic `wpad` in place. The swap restarts Wi‑Fi on that AP. Otherwise it
+   reports what is missing and suggests flashing the controller image.
+2. It sets `ieee80211k '1'` on the SSID, and `bss_transition '1'` only when the
+   running hostapd supports 802.11v (stock `wpad-basic` refuses the option and
+   leaves the radio down). It clears both options when steering is off.
+3. It adds the SSID to `ssid_list` in `/etc/config/usteer`, marks that config
+   `apctl_managed`, and enables and restarts `usteer`. When the last managed
+   SSID is removed, it stops and disables `usteer`. A `usteer` config that
+   the controller did not create is only ever extended, never emptied.
+
+Caveats:
+
+- A sysupgrade to a stock OpenWrt image puts `wpad-basic` back. Redeploy the
+  group afterwards so the agent drops `bss_transition`. Upgrading with the
+  controller image keeps steering working.
+- Clients make the final roaming decision. Steering only nudges them.
+- Agent messages (package installs, missing packages) appear under each host
+  in the deploy output.
+
+## Controller firmware image
+
+> [!WARNING]
+> **The published firmware is built for the author's particular hardware
+> only:** a TP-Link EAP610(US) Ver:3.6, which OpenWrt supports as
+> `tplink_eap613-v1` (`ramips/mt7621`). It has been tested on nothing else.
+> Do not flash it on any other model or hardware revision. A wrong image can
+> brick an access point. The controller refuses to flash an image whose
+> supported board names do not include the AP's board name, but that check is
+> not a substitute for knowing your hardware.
+>
+> Images for other boards can be added on request (open an issue). Anyone who
+> asks for one accepts the risk of running an image the author cannot test.
+
+The image is a stripped-down OpenWrt build with only what a managed AP needs:
+no LuCI, no router services (DHCP/DNS server, firewall, PPPoE) and no package
+manager. It adds `hostapd-mbedtls`, `usteer` and `iw`. `firmware/config.sh`
+defines the OpenWrt release, target, board profiles and package list, with a
+reason for every package choice.
+
+**Releases.** The GitHub workflow builds the firmware with the OpenWrt
+ImageBuilder in the `firmware` stage of the `Dockerfile`. Every controller
+image on GHCR ships the sysupgrade images and their `manifest.json` in
+`/app/firmware` (`APCTRL_FIRMWARE_DIR` points there). `v*` tags also attach
+every build output to the GitHub Release, including the `-factory.bin` for a
+first install over vendor firmware. Nothing built outside the workflow is
+published. Each image's version is `<openwrt-release>-apctl.<git-sha>`.
+
+**Local builds** (testing only; needs Docker with buildx) use the same
+Dockerfile stage:
+
+```bash
+firmware/build.sh            # output: firmware/out/<version>/, firmware/out/latest
+```
+
+Then set `APCTRL_FIRMWARE_DIR=firmware/out/latest` for a non-Docker run.
+
+**Flashing.** Each image carries `/etc/apctl-image` with its version. When
+`APCTRL_FIRMWARE_DIR` is set, each device gets a **Firmware** button. It shows
+the board and whether the AP runs stock OpenWrt or a controller image, and can
+flash the controller image. Flashing:
+
+1. checks the image against `manifest.json` (sha256) and the AP's board name;
+2. uploads it to `/tmp` on the AP and checks the sha256 there;
+3. runs `sysupgrade -T`, then a detached `sysupgrade` that keeps settings.
+
+Any failed check leaves the AP untouched. Flashing needs an AP already running
+OpenWrt. For a unit on TP-Link stock firmware, install the release's
+`-factory.bin` through the vendor web UI first (enable SSH, run
+`cliclientd stopcs`, and shorten the file name to under 63 characters).
+
+Because the image has no `dnsmasq`, `odhcpd` or `firewall4`, the per-host
+**dumb AP** setting has no effect on it: the AP is always a pure bridge.
+
 ## Migrating from UCI (`uci export apcontroller`)
 
 On the OpenWrt box that currently holds config:
@@ -239,6 +329,7 @@ See [deploy/apcontroller-standalone.service](deploy/apcontroller-standalone.serv
 | `APCTRL_STATE_DIR` | Status cache / activity logs / SSH `known_hosts` (default: config dir) |
 | `APCTRL_BUNDLE_PATH` | Directory with `apcontroller-agent`, `apcontroller-agent-setconfig`, `scripts/` |
 | `APCTRL_STATIC_DIR` | Built SPA directory (`frontend/dist`) |
+| `APCTRL_FIRMWARE_DIR` | Output of `firmware/build.sh` (for example `firmware/out/latest`); enables the firmware flash endpoints |
 | `APCTRL_HOST` | Bind address (default `127.0.0.1`) |
 | `APCTRL_PORT` | Bind port (default `8080`) |
 | `APCTRL_API_KEY` | If set, required `X-API-Key` on `/api/v1/*`. Required to bind non-loopback |

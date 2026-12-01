@@ -38,6 +38,7 @@ export interface Wifi {
   key: string;
   hidden: boolean;
   isolate: boolean;
+  steering: boolean;
   network: string;
   vlan: string;
 }
@@ -98,4 +99,13 @@ export interface ClientRow {
 export interface ActivityPoint {
   timestamp: number;
   value: number;
+}
+
+export interface FirmwareInfo {
+  board_name: string;
+  model: string;
+  release: string;
+  managed_version: string | null;
+  available_version: string | null;
+  up_to_date: boolean;
 }

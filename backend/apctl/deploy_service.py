@@ -15,6 +15,9 @@ ROLLBACK_SECS = 180
 VERIFY_BUDGET_SECS = 120
 VERIFY_INTERVAL_SECS = 10
 VERIFY_CONNECT_TIMEOUT = 8
+# The agent may update the package index and swap wpad when band steering is
+# first enabled; killing it mid-install could leave the AP without hostapd.
+SETCONFIG_TIMEOUT_SECS = 300.0
 
 
 def _chmod_600(path: Path) -> None:
@@ -81,6 +84,7 @@ def build_deploy_document(cfg: RootConfig, group: Group, host: Host) -> dict:
                     "key": w.key,
                     "hidden": 1 if w.hidden else 0,
                     "isolate": 1 if w.isolate else 0,
+                    "steering": 1 if w.steering else 0,
                     "network": network,
                 }
             )
@@ -89,6 +93,9 @@ def build_deploy_document(cfg: RootConfig, group: Group, host: Host) -> dict:
         doc["vlans"].append(
             {"name": vlan.id, "tag": vlan.vlan_id, "device": vlan.device}
         )
+    # Tells the agent to make sure usteer and a WNM-capable (full) wpad are
+    # installed before it writes the per-SSID steering options.
+    doc["band_steering"] = 1 if any(w["steering"] for w in doc["wifis"]) else 0
     return doc
 
 
@@ -206,7 +213,7 @@ async def deploy_group(
             if verbose:
                 lines.append(f"{host.name} ({host.ipaddr}): ERROR\n")
             continue
-        code, _, _ = await ssh_exec(
+        code, agent_out, _ = await ssh_exec(
             f"/tmp/apcontroller-agent-setconfig {remote_cmd_file}",
             user=host.username,
             host=host.ipaddr,
@@ -214,7 +221,7 @@ async def deploy_group(
             use_key=use_key,
             keyfile=key_path,
             password=pw,
-            cfg=ssh_cfg,
+            cfg=replace(ssh_cfg, timeout=max(ssh_cfg.timeout, SETCONFIG_TIMEOUT_SECS)),
         )
 
         # When this deploy provisions VLANs the agent arms a self-healing
@@ -242,6 +249,9 @@ async def deploy_group(
                     )
         elif verbose:
             lines.append(f"{host.name} ({host.ipaddr}): {'OK' if code == 0 else 'ERROR'}\n")
+        if verbose:
+            # Agent notes (package installs, skipped VLANs, ...), indented under the host.
+            lines.extend(f"  {ln}\n" for ln in agent_out.splitlines() if ln.strip())
 
     try:
         cmd_file.unlink(missing_ok=True)
