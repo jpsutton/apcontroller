@@ -4,3 +4,6 @@ backend/**/__pycache__/
 frontend/node_modules/
 frontend/dist/
 firmware/out/
+firmware/packages/*/src/*.o
+firmware/packages/*/src/apctl-dhcpsnoop
+firmware/packages/*/test/test_dhcp

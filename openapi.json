@@ -938,6 +938,11 @@
             },
             "type": "array",
             "title": "Clientcolumn"
+          },
+          "columns_rev": {
+            "type": "integer",
+            "title": "Columns Rev",
+            "default": 0
           }
         },
         "type": "object",

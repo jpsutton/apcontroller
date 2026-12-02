@@ -24,6 +24,8 @@ This standalone port is released under the same **GNU GPLv3** license as the ori
 - Deploy to groups (same JSON + `apcontroller-agent-setconfig` flow as `apcontroller-sendconfig`).
 - Per-device ping, activity log, and script execution.
 - Optional per-SSID band steering (usteer + 802.11k/v); see [Band steering](#band-steering).
+- Client IP addresses and host names from DHCP snooping on the APs, and the
+  vendor from each client's MAC address; see [Client names and addresses](#client-names-and-addresses).
 - Stripped-down OpenWrt image for managed APs, built in CI, with sysupgrade from the UI. **Built for the author's particular AP hardware only**; see [Controller firmware image](#controller-firmware-image).
 
 ## Quick start (development)
@@ -270,9 +272,12 @@ Caveats:
 
 The image is a stripped-down OpenWrt build with only what a managed AP needs:
 no LuCI, no router services (DHCP/DNS server, firewall, PPPoE) and no package
-manager. It adds `hostapd-mbedtls`, `usteer` and `iw`. `firmware/config.sh`
-defines the OpenWrt release, target, board profiles and package list, with a
-reason for every package choice.
+manager. It adds `hostapd-mbedtls`, `usteer`, `iw` and our own
+`apctl-dhcpsnoop` (see [Client names and addresses](#client-names-and-addresses)).
+`firmware/config.sh` defines the OpenWrt release, target, board profiles and
+package list, with a reason for every package choice. Our own packages live in
+`firmware/packages/` and are compiled with the matching OpenWrt SDK in the
+`firmware-packages` stage of the `Dockerfile`.
 
 **Releases.** The GitHub workflow builds the firmware with the OpenWrt
 ImageBuilder in the `firmware` stage of the `Dockerfile` (`build.yml`). Every controller
@@ -308,6 +313,47 @@ OpenWrt. For a unit on TP-Link stock firmware, install the release's
 
 Because the image has no `dnsmasq`, `odhcpd` or `firewall4`, the per-host
 **dumb AP** setting has no effect on it: the AP is always a pure bridge.
+
+## Client names and addresses
+
+The Clients page shows each wireless client's IP address, host name and vendor.
+
+**DHCP snooping (controller firmware).** In a dumb-AP setup the APs serve no
+DHCP, so they cannot know their clients' addresses or names. On the controller
+image, `apctl-dhcpsnoop` watches the DHCP traffic the AP bridges between its
+wireless clients and the network's DHCP server:
+
+- It listens on the wireless interfaces themselves, so it covers every SSID and
+  VLAN without an IP address on any of them.
+- An in-kernel BPF filter passes only UDP ports 67/68 to it, so the CPU cost is
+  a few packets per client per lease renewal. It runs as `nobody` once its
+  socket is open.
+- It records each client's address and lease from the server's ACK, and the
+  host name the client sends (DHCP option 12, or 81). Names are reduced to
+  letters, digits, `.`, `_` and `-`.
+
+The agent reports the table with every poll, and the controller merges the
+tables of all APs (newest observation wins, per field). A client that roams to
+another AP without a new DHCP exchange keeps its name and address.
+
+A client that was already connected when the daemon started appears at its
+next DHCP exchange: a reconnect, or a lease renewal at half the lease time.
+Clients with static addresses never use DHCP and are not found this way. On
+stock OpenWrt the agent falls back to the AP's own leases and LuCI host hints,
+which in a dumb-AP setup know almost nothing.
+
+The daemon's source and unit tests are in `firmware/packages/apctl-dhcpsnoop/`
+(`make -C firmware/packages/apctl-dhcpsnoop/test check`).
+
+**Vendor.** The controller looks up each MAC address in the IEEE OUI registry
+(MA-L, MA-M and MA-S blocks). Addresses with the locally administered bit set
+that are not registered show as **Randomized MAC**: phones and laptops use
+these per network for privacy. The table ships in
+`backend/apctl/resources/oui.tsv.gz`; `scripts/update-oui.sh` regenerates it
+from Wireshark's weekly export of the registry. Builds never download it.
+
+The Vendor column is on by default. Configs saved before it existed show it
+once; hide it under **Settings**.
 
 ## Migrating from UCI (`uci export apcontroller`)
 
