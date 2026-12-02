@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
+from apctl import __version__
 from apctl.deploy_history import count_results, deploy_status, group_fingerprint, record_deploy
 from apctl.deploy_service import deploy_group
 from apctl.firmware_service import (
@@ -451,7 +452,7 @@ async def _limit_body_size(request: Request, call_next):
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
-    app = FastAPI(title="AP Controller", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="AP Controller", version=__version__, lifespan=lifespan)
     app.state.settings = settings
     app.state.store = ConfigStore(settings.config_path)
 
