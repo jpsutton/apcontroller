@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from apctl.models import Host, RootConfig
-from apctl.poll_service import MAX_AGENT_BYTES
+from apctl.poll_service import MAX_AGENT_BYTES, poll_state_path
 from apctl.validation import confine_path, safe_int
 
 # Cap the number of client rows parsed from a single (untrusted) AP payload.
@@ -35,6 +35,16 @@ def _load_agent(data_path: Path) -> dict[str, Any]:
         return {}
 
 
+def _load_poll_state(path: Path) -> dict[str, Any] | None:
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        return None
+    if not isinstance(raw, dict) or not isinstance(raw.get("ok"), bool):
+        return None
+    return raw
+
+
 def build_host_payload(
     host: Host,
     *,
@@ -54,6 +64,15 @@ def build_host_payload(
         "password": host.password if include_secrets else "",
     }
 
+    # Outcome of the latest poll attempt. When it failed, the cached payload is
+    # from an earlier poll: AP details stay, but its client lists are dropped,
+    # since those clients have most likely moved to another AP.
+    poll = _load_poll_state(poll_state_path(state_dir, host)) if host.enabled else None
+    payload["last_poll_ok"] = poll["ok"] if poll else None
+    payload["last_poll_ago"] = max(0, now - safe_int(poll.get("ts", now))) if poll else -1
+    payload["last_poll_error"] = str(poll.get("error", ""))[:200] if poll and not poll["ok"] else ""
+    stale = bool(poll) and not poll["ok"]
+
     if host.enabled and data_path.is_file() and data_path.stat().st_size > 0:
         lastcontact = now - int(data_path.stat().st_mtime)
         agent = _load_agent(data_path)
@@ -72,6 +91,8 @@ def build_host_payload(
                 payload[key] = agent[key]
         for band in ("2g", "5g", "6g"):
             ck = f"clientslist{band}"
+            if stale:
+                continue
             if ck in agent and isinstance(agent[ck], list):
                 clients: list[dict[str, Any]] = []
                 for c in agent[ck][:MAX_CLIENTS_PER_BAND]:
