@@ -70,6 +70,10 @@ export interface StatusHost {
   username: string;
   password: string;
   lastcontact: number;
+  /** Outcome of the latest poll attempt; null before the first poll. */
+  last_poll_ok?: boolean | null;
+  last_poll_ago?: number;
+  last_poll_error?: string;
   hostname?: string;
   model?: string;
   load?: string;

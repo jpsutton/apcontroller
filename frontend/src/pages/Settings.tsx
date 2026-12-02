@@ -45,7 +45,7 @@ export default function SettingsPage() {
       <section className="card card-pad section-split" aria-labelledby="poll-h">
         <div>
           <h2 id="poll-h">Polling</h2>
-          <p>How often the controller SSHes into each AP for status. An AP counts as unreachable after 2.5 missed intervals.</p>
+          <p>How often the controller SSHes into each AP for status. An AP counts as unreachable as soon as a poll fails; its last known clients are then left out of the counts.</p>
         </div>
         <div className="field-row">
           <label className="field">
