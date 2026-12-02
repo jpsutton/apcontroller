@@ -11,6 +11,7 @@ set -eu
 OUT=$1
 VERSION=$2
 HERE=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=firmware/config.sh
 . "$HERE/config.sh"
 
 [ -n "$VERSION" ] || { echo "image version is required" >&2; exit 1; }

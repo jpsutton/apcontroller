@@ -1,3 +1,4 @@
+# shellcheck shell=sh disable=SC2034  # sourced; its variables are used by the build scripts
 # Controller firmware image definition. Sourced by imagebuilder-build.sh (in
 # the Dockerfile's firmware stage) and by build.sh; the CI workflow reads
 # OPENWRT_RELEASE/OPENWRT_TARGET from here for the Dockerfile build args.

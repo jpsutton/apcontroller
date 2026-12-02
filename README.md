@@ -83,17 +83,16 @@ Mount a volume on `/data` for persistent `config.json`. Mount host SSH keys if y
 ## Deploy from the published image (GHCR)
 
 CI builds a multi-arch image (`linux/amd64`, `linux/arm64`) and publishes it to the
-GitHub Container Registry on every push to `main` and every `v*` tag. You don't
-need to build locally — just pull and run.
+GitHub Container Registry with each release (see [Branches, CI and
+releases](#branches-ci-and-releases)). You don't need to build locally — just
+pull and run.
 
 **Image:** `ghcr.io/jpsutton/apcontroller`
 
 | Tag | Points at |
 |-----|-----------|
-| `latest` | newest build of the default branch |
-| `vX.Y.Z`, `X.Y`, `X` | a released version tag (`v1.2.3`) |
-| `sha-<short>` | a specific commit |
-| `main` | the default branch |
+| `latest` | the newest release |
+| `X.Y.Z`, `X.Y`, `X` | a release (`1.2.3`, from git tag `v1.2.3`) |
 
 For production, pin to a version tag or a digest (`ghcr.io/jpsutton/apcontroller@sha256:…`)
 rather than `latest`.
@@ -157,15 +156,32 @@ volumes:
   apctrl-data:
 ```
 
-### Cutting a release
+### Branches, CI and releases
 
-Push a semver tag; the workflow publishes the matching `vX.Y.Z` / `X.Y` / `X`
-image tags:
+`staging` is the default branch. It collects feature and fix branches through
+pull requests; `main` only takes pull requests from `staging`, and every merge
+into `main` is a release.
 
-```bash
-git tag v1.0.0
-git push origin v1.0.0
-```
+| Workflow | Runs on | Does |
+|----------|---------|------|
+| `checks.yml` | every pull request (into `staging` or `main`) | shellcheck, a Python syntax check and actionlint, in seconds. No installs, no builds. For pull requests into `main`, also checks that the head is `staging` and that its version isn't released yet. |
+| `build.yml` | pull requests into `main` | backend tests, frontend typecheck and build, the firmware and the multi-arch image. Nothing is pushed: the image (an OCI archive) and the firmware files are uploaded as artifacts. |
+| `release.yml` | merges into `main` | publishes that pull request's build without rebuilding: pushes the image as `X.Y.Z`, `X.Y`, `X` and `latest`, tags `vX.Y.Z` and creates the GitHub Release with the firmware files. |
+
+`scripts/ci/check.sh` runs the same fast checks locally (needs `shellcheck`).
+
+To cut a release:
+
+1. On a branch into `staging`, bump the version in both
+   `backend/apctl/__init__.py` (`__version__`) and `frontend/package.json`
+   (`npm version X.Y.Z --no-git-tag-version`), and regenerate `openapi.json`.
+2. Open a pull request from `staging` into `main` and wait for `build.yml`.
+3. Merge it with **Create a merge commit**. `release.yml` finds the build by
+   the merge commit's second parent, so squash or rebase merges won't release.
+
+Build artifacts are kept for 14 days, so merge within that window or re-run
+the build. To check a build without publishing, run `release.yml` by hand
+(workflow_dispatch): it fetches and verifies the artifacts only.
 
 ## Security
 
@@ -259,12 +275,13 @@ defines the OpenWrt release, target, board profiles and package list, with a
 reason for every package choice.
 
 **Releases.** The GitHub workflow builds the firmware with the OpenWrt
-ImageBuilder in the `firmware` stage of the `Dockerfile`. Every controller
+ImageBuilder in the `firmware` stage of the `Dockerfile` (`build.yml`). Every controller
 image on GHCR ships the sysupgrade images and their `manifest.json` in
-`/app/firmware` (`APCTRL_FIRMWARE_DIR` points there). `v*` tags also attach
-every build output to the GitHub Release, including the `-factory.bin` for a
-first install over vendor firmware. Nothing built outside the workflow is
-published. Each image's version is `<openwrt-release>-apctl.<git-sha>`.
+`/app/firmware` (`APCTRL_FIRMWARE_DIR` points there). Each release also
+attaches every build output to the GitHub Release, including the
+`-factory.bin` for a first install over vendor firmware. Nothing built outside
+the workflow is published. Each image's version is
+`<openwrt-release>-apctl.<git-sha>`.
 
 **Local builds** (testing only; needs Docker with buildx) use the same
 Dockerfile stage:

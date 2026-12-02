@@ -1,0 +1,154 @@
+# Tests, firmware and the multi-arch image, on the staging -> main pull request
+# only, so a release is built once. Nothing is pushed: the image is saved as an
+# OCI archive and the firmware as files, both uploaded as artifacts, and
+# release.yml publishes those exact bytes when the pull request merges.
+# Pull requests into staging don't run this (see checks.yml). workflow_dispatch
+# runs it on any branch, for testing the build itself.
+name: build
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only the newest head of a pull request matters.
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (backend + frontend build)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The pull request's head, which is what main becomes on merge
+          # (release.yml checks that), not GitHub's test merge commit.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip pipenv
+          pipenv install --dev --deploy
+
+      - name: Run backend tests
+        working-directory: backend
+        run: pipenv run pytest -q
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Typecheck and build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npx tsc -p tsconfig.app.json --noEmit
+          npm run build
+
+  image:
+    name: Firmware and image
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.HEAD_SHA }}
+
+      - name: Read versions
+        id: v
+        run: |
+          . firmware/config.sh
+          {
+            echo "version=$(scripts/ci/version.sh)"
+            echo "fw_release=$OPENWRT_RELEASE"
+            echo "fw_target=$OPENWRT_TARGET"
+            echo "fw_version=${OPENWRT_RELEASE}-apctl.${HEAD_SHA::7}"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      # Build the firmware stage once and export every output file. The image
+      # build below reuses this builder's cached firmware layer, so the files
+      # shipped in the image are these same bytes (checked below).
+      - name: Build firmware
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: firmware-artifacts
+          platforms: linux/amd64
+          build-args: |
+            OPENWRT_RELEASE=${{ steps.v.outputs.fw_release }}
+            OPENWRT_TARGET=${{ steps.v.outputs.fw_target }}
+            FIRMWARE_VERSION=${{ steps.v.outputs.fw_version }}
+          outputs: type=local,dest=firmware-out
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          build-args: |
+            OPENWRT_RELEASE=${{ steps.v.outputs.fw_release }}
+            OPENWRT_TARGET=${{ steps.v.outputs.fw_target }}
+            FIRMWARE_VERSION=${{ steps.v.outputs.fw_version }}
+          labels: |
+            org.opencontainers.image.title=AP Controller
+            org.opencontainers.image.description=Standalone controller for OpenWrt access points (FastAPI + React)
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.licenses=GPL-3.0-or-later
+            org.opencontainers.image.version=${{ steps.v.outputs.version }}
+            org.opencontainers.image.revision=${{ env.HEAD_SHA }}
+          outputs: type=oci,dest=${{ runner.temp }}/image.tar
+          # Keep the published index tidy (no extra unknown/unknown manifests).
+          provenance: false
+          sbom: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Verify image firmware matches build output
+        run: |
+          set -euo pipefail
+          skopeo copy --override-os linux --override-arch amd64 \
+            "oci-archive:$RUNNER_TEMP/image.tar" docker-daemon:apcontroller:verify
+          docker run --rm --entrypoint cat apcontroller:verify /app/firmware/manifest.json > image-manifest.json
+          diff -u firmware-out/manifest.json image-manifest.json
+          (cd firmware-out && sha256sum -c sha256sums)
+          {
+            echo "AP Controller ${{ steps.v.outputs.version }} built from \`${HEAD_SHA::7}\`"
+            echo "Firmware \`${{ steps.v.outputs.fw_version }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # release.yml publishes these two artifacts as they are.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apcontroller-image
+          path: ${{ runner.temp }}/image.tar
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apcontroller-firmware
+          path: firmware-out/*
+          if-no-files-found: error
+          retention-days: 14

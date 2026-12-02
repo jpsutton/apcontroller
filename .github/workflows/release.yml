@@ -1,0 +1,152 @@
+# Publish on merge into main, without rebuilding: the pull request from staging
+# already ran the full build (build.yml), so this takes that run's artifacts and
+# releases them:
+#   - the image, pushed to ghcr.io/<owner>/<repo> as X.Y.Z, X.Y, X and latest
+#     (the same digest under every tag)
+#   - tag v<version> and a GitHub Release with every firmware output file
+#
+# Merge staging -> main pull requests with "Create a merge commit": the PR's
+# head is then the merge commit's second parent, which is what this looks up.
+#
+# workflow_dispatch is a dry run: it fetches and checks the artifacts of the
+# given build run (or the newest build of this commit) without publishing.
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      run:
+        description: "build.yml run ID to check (default: the newest build of this commit)"
+        required: false
+
+permissions:
+  contents: write   # tag and release
+  packages: write   # push the image to GHCR
+  actions: read     # read the pull request's build run and its artifacts
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  release:
+    # Creating the branch is a push too; there is nothing to publish then.
+    if: ${{ !github.event.created }}
+    runs-on: ubuntu-24.04
+    # Includes waiting for the pull request's build to finish.
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      INPUT_RUN: ${{ github.event.inputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Find the build
+        id: build
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            dry_run=false
+            head=$(git rev-parse HEAD^2 2>/dev/null) || {
+              echo "::error::$GITHUB_SHA is not a merge commit; merge staging into main with 'Create a merge commit'"
+              exit 1
+            }
+            # The artifacts were built from the PR head; they match main only if
+            # the merge changed nothing on top of it.
+            if ! git diff --quiet "$head" HEAD; then
+              echo "::error::main differs from the merged staging head $head; its build would not match"
+              exit 1
+            fi
+            run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow build.yml --commit "$head" \
+                    --json databaseId,event \
+                    -q 'map(select(.event == "pull_request")) | .[0].databaseId')
+          else
+            dry_run=true
+            head=$GITHUB_SHA
+            run=${INPUT_RUN:-$(gh run list -R "$GITHUB_REPOSITORY" --workflow build.yml --commit "$head" \
+                                 --json databaseId -q '.[0].databaseId')}
+          fi
+          [ -n "$run" ] || { echo "::error::no build run for $head"; exit 1; }
+          # Auto-merge can land the PR while the build is still running: wait for it.
+          if [ "$(gh run view "$run" -R "$GITHUB_REPOSITORY" --json status -q .status)" != completed ]; then
+            echo "Waiting for build run $run to finish"
+            gh run watch "$run" -R "$GITHUB_REPOSITORY" --interval 60 >/dev/null || true
+          fi
+          [ "$(gh run view "$run" -R "$GITHUB_REPOSITORY" --json conclusion -q .conclusion)" = success ] || {
+            echo "::error::build run $run did not succeed"
+            exit 1
+          }
+          version=$(scripts/ci/version.sh)
+          if [ "$dry_run" = false ] && git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "::error::v$version is already released; bump __version__ in backend/apctl/__init__.py and frontend/package.json"
+            exit 1
+          fi
+          . firmware/config.sh
+          {
+            echo "run=$run"
+            echo "version=$version"
+            echo "dry_run=$dry_run"
+            echo "fw_version=${OPENWRT_RELEASE}-apctl.${head::7}"
+            echo "fw_release=$OPENWRT_RELEASE"
+            echo "fw_target=$OPENWRT_TARGET"
+          } >> "$GITHUB_OUTPUT"
+          echo "Build run $run for $head, releasing v$version (dry run: $dry_run)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Fetch the build's artifacts
+        run: |
+          set -euo pipefail
+          run=${{ steps.build.outputs.run }}
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n apcontroller-image -D image
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n apcontroller-firmware -D firmware-out
+          (cd firmware-out && sha256sum -c sha256sums)
+          skopeo inspect --raw oci-archive:image/image.tar | jq -e '.manifests | length > 0' >/dev/null
+
+      - name: Push the image
+        if: steps.build.outputs.dry_run == 'false'
+        env:
+          VERSION: ${{ steps.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          # Push once, then point the other tags at the same digest in the registry.
+          skopeo copy --all --preserve-digests oci-archive:image/image.tar "docker://$IMAGE:$VERSION"
+          minor=${VERSION%.*}
+          major=${VERSION%%.*}
+          for tag in "$minor" "$major" latest; do
+            skopeo copy --all --preserve-digests "docker://$IMAGE:$VERSION" "docker://$IMAGE:$tag"
+          done
+          digest=$(skopeo inspect --raw "docker://$IMAGE:$VERSION" | sha256sum | cut -d' ' -f1)
+          echo "Pushed \`$IMAGE:$VERSION\` (also $minor, $major, latest), digest \`sha256:$digest\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Tag
+        if: steps.build.outputs.dry_run == 'false'
+        run: |
+          set -euo pipefail
+          git tag "v${{ steps.build.outputs.version }}" "$GITHUB_SHA"
+          git push origin "v${{ steps.build.outputs.version }}"
+
+      - name: GitHub Release
+        if: steps.build.outputs.dry_run == 'false'
+        env:
+          VERSION: ${{ steps.build.outputs.version }}
+          BUILD_RUN: ${{ steps.build.outputs.run }}
+        run: |
+          set -euo pipefail
+          cat > release-notes.md <<EOF
+          Controller image: \`${IMAGE}:${VERSION}\`
+
+          Firmware \`${{ steps.build.outputs.fw_version }}\` (OpenWrt ${{ steps.build.outputs.fw_release }}, ${{ steps.build.outputs.fw_target }}), built by the pull request's build run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${BUILD_RUN}
+
+          > [!WARNING]
+          > The firmware images are built for the author's particular hardware only (TP-Link EAP610(US) Ver:3.6, OpenWrt profile tplink_eap613-v1). Do not flash them on any other model or hardware revision; a wrong image can brick an access point. See the README.
+          EOF
+          gh release create "v$VERSION" -R "$GITHUB_REPOSITORY" firmware-out/* \
+            --verify-tag --target "$GITHUB_SHA" --title "v$VERSION" \
+            --notes-file release-notes.md --generate-notes
