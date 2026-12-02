@@ -1,0 +1,64 @@
+# Fast checks on every pull request (into staging and into main): shellcheck, a
+# Python syntax check and actionlint. Nothing is installed and nothing is built;
+# the tests, firmware and image build run on the staging -> main pull request
+# (build.yml). scripts/ci/check.sh runs the same checks locally.
+name: checks
+
+on:
+  pull_request:
+    branches: [staging, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: scripts/ci/check.sh
+        run: scripts/ci/check.sh
+      - name: actionlint
+        uses: docker://rhysd/actionlint:latest
+        with:
+          args: -color
+
+  # main only takes what staging has: changes go feature branch -> staging -> main.
+  source-branch:
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Pull requests into main must come from staging
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          if [ "$HEAD_REF" != staging ] || [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then
+            echo "::error::main takes pull requests from staging only (this one is from $HEAD_REPO:$HEAD_REF)"
+            exit 1
+          fi
+
+  # Merging into main releases v<version>, so the version must not be released yet.
+  version:
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: The version is new
+        run: |
+          version=$(scripts/ci/version.sh)
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "::error::v$version is already released; bump __version__ in backend/apctl/__init__.py and frontend/package.json"
+            exit 1
+          fi
+          echo "Releases as v$version" >> "$GITHUB_STEP_SUMMARY"

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AP Controller",
-    "version": "0.2.0"
+    "version": "0.3.0"
   },
   "paths": {
     "/health": {
@@ -938,6 +938,11 @@
             },
             "type": "array",
             "title": "Clientcolumn"
+          },
+          "columns_rev": {
+            "type": "integer",
+            "title": "Columns Rev",
+            "default": 0
           }
         },
         "type": "object",

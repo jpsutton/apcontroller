@@ -37,7 +37,11 @@ export function needsKey(enc: string): boolean {
 
 export function hostLineState(host: Host, row: StatusHost | undefined, intervalMin: number): LineState {
   if (!host.enabled) return "disabled";
-  if (!row || row.lastcontact < 0) return "unknown";
+  if (!row) return "unknown";
+  // The latest poll failed: unreachable now, even though older data exists.
+  if (row.last_poll_ok === false) return "offline";
+  if (row.lastcontact < 0) return "unknown";
+  // Fallback when polling itself has stalled (no new attempts recorded).
   return row.lastcontact > intervalMin * 2.5 * 60 ? "offline" : "online";
 }
 

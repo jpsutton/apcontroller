@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from apctl.validation import (
     enc_token,
@@ -32,6 +32,7 @@ class GlobalSection(BaseModel):
             "ap",
             "name",
             "mac",
+            "vendor",
             "ipaddr",
             "band",
             "wifi",
@@ -41,6 +42,19 @@ class GlobalSection(BaseModel):
             "tx",
         ]
     )
+    # Bumped when a client column is added, so configs saved earlier show it
+    # once. Each later save keeps the user's choice.
+    columns_rev: int = 0
+
+    @model_validator(mode="after")
+    def _add_new_columns(self) -> "GlobalSection":
+        if self.columns_rev < 1:
+            if "vendor" not in self.clientcolumn:
+                cols = list(self.clientcolumn)
+                cols.insert(cols.index("mac") + 1 if "mac" in cols else len(cols), "vendor")
+                self.clientcolumn = cols
+            self.columns_rev = 1
+        return self
 
 
 class Host(BaseModel):

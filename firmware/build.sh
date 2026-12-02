@@ -9,6 +9,7 @@ set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/.." && pwd)
+# shellcheck source=firmware/config.sh
 . "$HERE/config.sh"
 
 REV=$(git -C "$ROOT" rev-parse --short HEAD)

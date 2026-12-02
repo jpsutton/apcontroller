@@ -3,6 +3,7 @@ export interface GlobalSection {
   path: string;
   column: string[];
   clientcolumn: string[];
+  columns_rev?: number;
 }
 
 export interface Host {
@@ -70,6 +71,10 @@ export interface StatusHost {
   username: string;
   password: string;
   lastcontact: number;
+  /** Outcome of the latest poll attempt; null before the first poll. */
+  last_poll_ok?: boolean | null;
+  last_poll_ago?: number;
+  last_poll_error?: string;
   hostname?: string;
   model?: string;
   load?: string;
@@ -94,6 +99,8 @@ export interface ClientRow {
   wifi: number;
   ipaddr: string;
   name: string;
+  /** Vendor from the MAC's OUI, "Private (randomized MAC)", or "". */
+  vendor?: string;
 }
 
 export interface ActivityPoint {

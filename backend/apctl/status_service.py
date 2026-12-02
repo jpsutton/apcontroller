@@ -5,8 +5,9 @@ import time
 from pathlib import Path
 from typing import Any
 
+from apctl import dhcp_bindings, oui
 from apctl.models import Host, RootConfig
-from apctl.poll_service import MAX_AGENT_BYTES
+from apctl.poll_service import MAX_AGENT_BYTES, poll_state_path
 from apctl.validation import confine_path, safe_int
 
 # Cap the number of client rows parsed from a single (untrusted) AP payload.
@@ -35,11 +36,22 @@ def _load_agent(data_path: Path) -> dict[str, Any]:
         return {}
 
 
+def _load_poll_state(path: Path) -> dict[str, Any] | None:
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        return None
+    if not isinstance(raw, dict) or not isinstance(raw.get("ok"), bool):
+        return None
+    return raw
+
+
 def build_host_payload(
     host: Host,
     *,
     state_dir: Path,
     include_secrets: bool,
+    bindings: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     data_path = confine_path(state_dir, f"{host.ipaddr}-{host.id}")
     now = int(time.time())
@@ -53,6 +65,15 @@ def build_host_payload(
         "username": host.username,
         "password": host.password if include_secrets else "",
     }
+
+    # Outcome of the latest poll attempt. When it failed, the cached payload is
+    # from an earlier poll: AP details stay, but its client lists are dropped,
+    # since those clients have most likely moved to another AP.
+    poll = _load_poll_state(poll_state_path(state_dir, host)) if host.enabled else None
+    payload["last_poll_ok"] = poll["ok"] if poll else None
+    payload["last_poll_ago"] = max(0, now - safe_int(poll.get("ts", now))) if poll else -1
+    payload["last_poll_error"] = str(poll.get("error", ""))[:200] if poll and not poll["ok"] else ""
+    stale = bool(poll) and not poll["ok"]
 
     if host.enabled and data_path.is_file() and data_path.stat().st_size > 0:
         lastcontact = now - int(data_path.stat().st_mtime)
@@ -72,22 +93,34 @@ def build_host_payload(
                 payload[key] = agent[key]
         for band in ("2g", "5g", "6g"):
             ck = f"clientslist{band}"
+            if stale:
+                continue
             if ck in agent and isinstance(agent[ck], list):
                 clients: list[dict[str, Any]] = []
                 for c in agent[ck][:MAX_CLIENTS_PER_BAND]:
                     if not isinstance(c, dict):
                         continue
+                    mac = str(c.get("mac", ""))
+                    ipaddr = str(c.get("ipaddr", "") or "")
+                    name = str(c.get("name", "") or "")
+                    # Fill gaps from bindings other APs snooped (client roamed
+                    # here without a new DHCP exchange).
+                    b = (bindings or {}).get(mac.lower())
+                    if b:
+                        ipaddr = ipaddr or b["ip"]
+                        name = name or b["name"]
                     clients.append(
                         {
                             "ssid": str(c.get("ssid", "")),
-                            "mac": str(c.get("mac", "")),
+                            "mac": mac,
+                            "vendor": oui.vendor(mac),
                             "rx": safe_int(c.get("rx", 0)),
                             "tx": safe_int(c.get("tx", 0)),
                             "signal": safe_int(c.get("signal", 0)),
                             "connected": safe_int(c.get("connected", 0)),
                             "wifi": safe_int(c.get("wifi", 0)),
-                            "ipaddr": str(c.get("ipaddr", "") or ""),
-                            "name": str(c.get("name", "") or ""),
+                            "ipaddr": ipaddr,
+                            "name": name,
                         }
                     )
                 payload[ck] = clients
@@ -99,9 +132,10 @@ def build_host_payload(
 
 
 def build_status(cfg: RootConfig, *, state_dir: Path, include_secrets: bool = False) -> dict[str, Any]:
+    bindings = dhcp_bindings.load(state_dir, int(time.time()))
     return {
         "hosts": [
-            build_host_payload(h, state_dir=state_dir, include_secrets=include_secrets)
+            build_host_payload(h, state_dir=state_dir, include_secrets=include_secrets, bindings=bindings)
             for h in cfg.hosts
         ]
     }

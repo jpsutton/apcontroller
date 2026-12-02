@@ -15,6 +15,9 @@ import {
 } from "../format";
 import { Empty, Icon, SearchBox, Segmented } from "../ui";
 
+// Vendor string the backend uses for locally administered (randomized) MACs.
+const RANDOMIZED = "Private (randomized MAC)";
+
 // Shades of the accent for the per-AP share bar, darkest first.
 const SHARE_COLORS = ["var(--accent)", "#6f8fe3", "#a9bdf0", "#cbd7f6", "#dfe6f9"];
 
@@ -44,6 +47,13 @@ function cell(key: string, e: ClientEntry): ReactNode {
       return c.name ? <strong>{c.name}</strong> : <span className="muted">Unknown</span>;
     case "mac":
       return <span className="mono">{c.mac}</span>;
+    case "vendor":
+      if (!c.vendor) return <span className="muted">—</span>;
+      return (
+        <span className={`vendor${c.vendor === RANDOMIZED ? " muted" : ""}`} title={c.vendor}>
+          {c.vendor === RANDOMIZED ? "Randomized MAC" : c.vendor}
+        </span>
+      );
     case "ipaddr":
       return <span className="mono">{c.ipaddr || "—"}</span>;
     case "band":
@@ -81,7 +91,7 @@ export default function ClientsPage() {
     (e) =>
       (band === "all" || e.band === band) &&
       (ap === "all" || e.apId === ap) &&
-      matches(q, e.c.name, e.c.mac, e.c.ipaddr, e.c.ssid, e.ap),
+      matches(q, e.c.name, e.c.mac, e.c.ipaddr, e.c.ssid, e.c.vendor ?? "", e.ap),
   );
 
   const perAp = useMemo(() => {
