@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from apctl import dhcp_bindings, oui
 from apctl.models import Host, RootConfig
 from apctl.poll_service import MAX_AGENT_BYTES, poll_state_path
 from apctl.validation import confine_path, safe_int
@@ -50,6 +51,7 @@ def build_host_payload(
     *,
     state_dir: Path,
     include_secrets: bool,
+    bindings: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     data_path = confine_path(state_dir, f"{host.ipaddr}-{host.id}")
     now = int(time.time())
@@ -98,17 +100,27 @@ def build_host_payload(
                 for c in agent[ck][:MAX_CLIENTS_PER_BAND]:
                     if not isinstance(c, dict):
                         continue
+                    mac = str(c.get("mac", ""))
+                    ipaddr = str(c.get("ipaddr", "") or "")
+                    name = str(c.get("name", "") or "")
+                    # Fill gaps from bindings other APs snooped (client roamed
+                    # here without a new DHCP exchange).
+                    b = (bindings or {}).get(mac.lower())
+                    if b:
+                        ipaddr = ipaddr or b["ip"]
+                        name = name or b["name"]
                     clients.append(
                         {
                             "ssid": str(c.get("ssid", "")),
-                            "mac": str(c.get("mac", "")),
+                            "mac": mac,
+                            "vendor": oui.vendor(mac),
                             "rx": safe_int(c.get("rx", 0)),
                             "tx": safe_int(c.get("tx", 0)),
                             "signal": safe_int(c.get("signal", 0)),
                             "connected": safe_int(c.get("connected", 0)),
                             "wifi": safe_int(c.get("wifi", 0)),
-                            "ipaddr": str(c.get("ipaddr", "") or ""),
-                            "name": str(c.get("name", "") or ""),
+                            "ipaddr": ipaddr,
+                            "name": name,
                         }
                     )
                 payload[ck] = clients
@@ -120,9 +132,10 @@ def build_host_payload(
 
 
 def build_status(cfg: RootConfig, *, state_dir: Path, include_secrets: bool = False) -> dict[str, Any]:
+    bindings = dhcp_bindings.load(state_dir, int(time.time()))
     return {
         "hosts": [
-            build_host_payload(h, state_dir=state_dir, include_secrets=include_secrets)
+            build_host_payload(h, state_dir=state_dir, include_secrets=include_secrets, bindings=bindings)
             for h in cfg.hosts
         ]
     }

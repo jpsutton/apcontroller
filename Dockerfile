@@ -8,9 +8,23 @@
 ARG OPENWRT_RELEASE=25.12.4
 ARG OPENWRT_TARGET=ramips-mt7621
 
+# Our own OpenWrt packages (firmware/packages/*), compiled with the matching
+# OpenWrt SDK. Like the ImageBuilder, the SDK is amd64-only.
+FROM --platform=$BUILDPLATFORM openwrt/sdk:${OPENWRT_TARGET}-${OPENWRT_RELEASE} AS firmware-packages
+COPY --chown=buildbot:buildbot firmware/packages/ /builder/package/apctl/
+RUN make defconfig >/dev/null 2>&1 \
+    && for p in /builder/package/apctl/*/; do \
+         make "package/apctl/$(basename "$p")/compile" -j"$(nproc)" || exit 1; \
+       done \
+    && mkdir -p /builder/apctl-pkgs \
+    && find bin/packages -name '*.apk' -path '*/base/*' -exec cp {} /builder/apctl-pkgs/ \; \
+    && ls -l /builder/apctl-pkgs
+
 # Controller firmware (firmware/config.sh). The ImageBuilder is amd64-only and
 # its output is architecture-independent, so it always runs on the build host.
 FROM --platform=$BUILDPLATFORM openwrt/imagebuilder:${OPENWRT_TARGET}-${OPENWRT_RELEASE} AS firmware
+# Local packages in packages/ are indexed and installable by name.
+COPY --from=firmware-packages --chown=buildbot:buildbot /builder/apctl-pkgs/ /builder/packages/
 # Version written to /etc/apctl-image; CI and build.sh pass
 # <openwrt-release>-apctl.<git-sha>.
 ARG FIRMWARE_VERSION=unversioned

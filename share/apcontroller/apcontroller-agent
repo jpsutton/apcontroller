@@ -16,6 +16,13 @@ fi
 json_add_string "mac" "${MAC}"
 json_add_string "software" "$(awk -F= '/^OPENWRT_RELEASE=/ {print $2}' /etc/os-release 2>/dev/null | xargs)"
 
+# Bindings learned by apctl-dhcpsnoop (controller firmware): one line per
+# client, tab-separated mac, ip, lease end, last seen, host name. Empty fields
+# become "-" so the shell can split on whitespace.
+SNOOPFILE=/var/run/apctl-dhcpsnoop/table.tsv
+SNOOP=""
+[ -r "$SNOOPFILE" ] && SNOOP=$(awk -F '\t' 'NF == 5 { for (i = 1; i <= 5; i++) if ($i == "") $i = "-"; print $1, $2, $3, $4, $5 }' "$SNOOPFILE")
+
 if [ -e /etc/config/wireless ]; then
 	LEASEFILE=$(uci -q get dhcp.@dnsmasq[0].leasefile || echo "/tmp/dhcp.leases")
 	HOSTHINTS=$(ubus call luci-rpc getHostHints 2>/dev/null || echo '{}')
@@ -70,7 +77,16 @@ if [ -e /etc/config/wireless ]; then
 						set -- $(echo "$T")
 						IPADDR="$1"
 						NAME="$2"
-					else
+					fi
+					if [ -n "$SNOOP" ]; then
+						T=$(echo "$SNOOP" | awk -v m="$_MAC" '$1 == m { print $2, $5; exit }')
+						if [ -n "$T" ]; then
+							set -- $T
+							[ -z "$IPADDR" ] && [ "$1" != "-" ] && IPADDR="$1"
+							[ -z "$NAME" ] && [ "$2" != "-" ] && NAME="$2"
+						fi
+					fi
+					if [ -z "$IPADDR" ]; then
 						T=$(awk '/0x[26]\s*'${_MAC}'/{printf "%s", $1; exit}' /proc/net/arp)
 						IPADDR="$T"
 					fi
@@ -86,6 +102,29 @@ if [ -e /etc/config/wireless ]; then
 			json_close_array
 		fi
 	done
+fi
+
+# The whole snooped table, so the controller can name clients that roamed to
+# another AP without a new DHCP exchange. Times are relative to "now" here,
+# which lets the controller ignore this AP's clock.
+if [ -r "$SNOOPFILE" ]; then
+	json_add_int "dhcp_now" "$(date +%s)"
+	json_add_array "dhcp"
+	# Here-document, not a pipe: the loop must run in this shell so the jshn
+	# calls build the same JSON document.
+	while read -r D_MAC D_IP D_EXP D_SEEN D_NAME; do
+		[ -n "$D_MAC" ] || continue
+		json_add_object
+		json_add_string "mac" "$D_MAC"
+		[ "$D_IP" != "-" ] && json_add_string "ip" "$D_IP"
+		json_add_int "expires" "$D_EXP"
+		json_add_int "seen" "$D_SEEN"
+		[ "$D_NAME" != "-" ] && json_add_string "name" "$D_NAME"
+		json_close_object
+	done <<-SNOOPEOF
+	$SNOOP
+	SNOOPEOF
+	json_close_array
 fi
 
 json_dump

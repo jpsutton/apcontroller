@@ -6,6 +6,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from apctl import dhcp_bindings
 from apctl.models import Host, RootConfig
 from apctl.ssh_runner import SshConfig, scp_upload, ssh_exec
 from apctl.validation import confine_path
@@ -100,12 +101,21 @@ async def poll_host(host: Host, *, basepath: Path, agent_path: Path, ssh_cfg: Ss
         return
     # Cap the size of untrusted agent output before persisting it.
     out_path = confine_path(basepath, f"{host.ipaddr}-{host.id}")
-    out_path.write_text(out[:MAX_AGENT_BYTES], encoding="utf-8")
+    payload = out[:MAX_AGENT_BYTES]
+    out_path.write_text(payload, encoding="utf-8")
     try:
         out_path.chmod(0o600)
     except OSError:
         pass
     _record_poll(basepath, host, now, True)
+    # Fold this AP's DHCP-snooped bindings into the controller-wide table.
+    # Untrusted input: any parse problem just skips the merge.
+    try:
+        agent = json.loads(payload)
+        if isinstance(agent, dict):
+            dhcp_bindings.merge(basepath, agent, int(now))
+    except (ValueError, RecursionError, OSError):
+        pass
 
 
 async def poll_all(cfg: RootConfig, *, bundle_path: Path, state_dir: Path, ssh_cfg: SshConfig) -> None:

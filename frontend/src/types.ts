@@ -3,6 +3,7 @@ export interface GlobalSection {
   path: string;
   column: string[];
   clientcolumn: string[];
+  columns_rev?: number;
 }
 
 export interface Host {
@@ -98,6 +99,8 @@ export interface ClientRow {
   wifi: number;
   ipaddr: string;
   name: string;
+  /** Vendor from the MAC's OUI, "Private (randomized MAC)", or "". */
+  vendor?: string;
 }
 
 export interface ActivityPoint {

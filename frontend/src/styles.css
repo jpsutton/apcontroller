@@ -95,6 +95,16 @@ textarea {
   font-size: 0.8125rem;
 }
 
+/* Registry vendor names can be long ("Hon Hai Precision Ind. Co.,Ltd."). */
+.vendor {
+  display: inline-block;
+  max-width: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
 .muted {
   color: var(--muted);
 }

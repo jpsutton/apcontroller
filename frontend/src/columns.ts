@@ -25,6 +25,7 @@ export const CLIENT_COLUMNS: { key: string; label: string }[] = [
   { key: "ssid", label: "SSID" },
   { key: "name", label: "Name" },
   { key: "mac", label: "MAC" },
+  { key: "vendor", label: "Vendor" },
   { key: "ipaddr", label: "IP address" },
   { key: "band", label: "Band" },
   { key: "wifi", label: "Wi-Fi generation" },
