@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AP Controller",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "paths": {
     "/health": {
@@ -490,6 +490,55 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Api Deploy Api V1 Groups  Group Id  Deploy Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/deploys": {
+      "get": {
+        "summary": "Api Deploys",
+        "description": "Per-group last deploy time/result and whether saved config differs from it.",
+        "operationId": "api_deploys_api_v1_deploys_get",
+        "parameters": [
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Api Deploys Api V1 Deploys Get"
                 }
               }
             }
