@@ -109,3 +109,18 @@ export interface FirmwareInfo {
   available_version: string | null;
   up_to_date: boolean;
 }
+
+export interface DeployState {
+  last_deployed: number | null;
+  ok: number | null;
+  total: number | null;
+  pending: boolean;
+}
+
+export interface ScriptInfo {
+  file: string;
+  description: string;
+  warn: number;
+}
+
+export type LineState = "online" | "offline" | "unknown" | "disabled";

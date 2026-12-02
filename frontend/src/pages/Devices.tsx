@@ -1,0 +1,464 @@
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { apiGet } from "../api";
+import { columnLabel, DEVICE_COLUMNS } from "../columns";
+import { useData } from "../data";
+import {
+  BANDS,
+  bandLabel,
+  clientCount,
+  collectClients,
+  fmtAgo,
+  fmtDuration,
+  hostLineState,
+  matches,
+  nextId,
+} from "../format";
+import type { ActivityPoint, Host, LineState, StatusHost } from "../types";
+import { safeHref } from "../url";
+import { Empty, Icon, SearchBox, Segmented, StatusChip, useUi } from "../ui";
+import { FirmwareDialog, HostEditor, hostLabel, PingDialog, ScriptDialog } from "./DeviceDialogs";
+
+type Filter = "all" | "online" | "offline";
+type DialogKind = "ping" | "script" | "firmware" | "edit" | "add";
+
+// Columns always shown in their own place, so the column setting skips them.
+const FIXED = new Set(["name", "model", "enabled"]);
+
+function cellFor(key: string, row: StatusHost | undefined, h: Host): ReactNode {
+  switch (key) {
+    case "ipaddr":
+      return <span className="mono">{h.ipaddr}</span>;
+    case "lastcontact":
+      return row && row.lastcontact >= 0 ? fmtAgo(row.lastcontact) : "—";
+    case "uptime":
+      return fmtDuration(row?.uptime);
+    case "load":
+      return <span className="mono">{row?.load?.split(" ")[0] ?? "—"}</span>;
+    case "mac":
+    case "hostname":
+    case "software":
+      return <span className={key === "software" ? "" : "mono"}>{row?.[key] || "—"}</span>;
+    case "clients2g":
+    case "clients5g":
+    case "clients6g":
+      return clientCount(row, key.slice(7) as (typeof BANDS)[number]) ?? "—";
+    case "channels2g":
+    case "channels5g":
+    case "channels6g":
+      return <span className="mono">{row?.[key] || "—"}</span>;
+    default:
+      return "—";
+  }
+}
+
+export default function DevicesPage() {
+  const { cfg, statusBy, hosts, deploys, polledAgo, polling, pollNow, save } = useData();
+  const { confirm } = useUi();
+  const [filter, setFilter] = useState<Filter>("all");
+  const [q, setQ] = useState("");
+  const [selected, setSelected] = useState<string | null>(cfg.hosts[0]?.id ?? null);
+  const [dialog, setDialog] = useState<{ kind: DialogKind; host: Host } | null>(null);
+
+  const iv = cfg.global.interval;
+  const rows = cfg.hosts.map((h) => ({ h, row: statusBy.get(h.id), state: hostLineState(h, statusBy.get(h.id), iv) }));
+  const count = (s: LineState) => rows.filter((r) => r.state === s).length;
+  const online = count("online");
+  const offline = count("offline");
+  const polled = rows.filter((r) => r.state !== "disabled").length;
+
+  const clients = useMemo(() => collectClients(cfg, hosts), [cfg, hosts]);
+  const byBand = BANDS.map((b) => ({ b, n: clients.filter((c) => c.band === b).length })).filter((x) => x.n > 0);
+  const pending = cfg.groups.filter((g) => deploys[g.id]?.pending && g.host.length && g.wifi.length);
+
+  const shown = rows.filter(
+    (r) =>
+      (filter === "all" || (filter === "online" ? r.state === "online" : r.state === "offline")) &&
+      matches(q, r.h.name, r.h.ipaddr, r.row?.model, r.row?.hostname),
+  );
+
+  const extraCols = cfg.global.column.filter((c) => !FIXED.has(c) && DEVICE_COLUMNS.some((d) => d.key === c));
+  const sel = rows.find((r) => r.h.id === selected) ?? rows[0];
+
+  const addDevice = () =>
+    setDialog({
+      kind: "add",
+      host: {
+        id: nextId("host", cfg.hosts),
+        enabled: true,
+        name: "",
+        ipaddr: "",
+        port: 22,
+        username: "root",
+        password: "",
+        usekeyfile: false,
+        keyfile: "/root/.ssh/id_dropbear",
+        url: "",
+        trunk_port: "",
+        mgmt_vlan: 1,
+        dumb_ap: true,
+      },
+    });
+
+  const remove = async (h: Host) => {
+    const inGroups = cfg.groups.filter((g) => g.host.includes(h.id));
+    const ok = await confirm({
+      title: `Remove ${hostLabel(h)}?`,
+      body: (
+        <p>
+          The controller stops polling and deploying to <span className="mono">{h.ipaddr}</span>
+          {inGroups.length > 0 && <> and drops it from {inGroups.map((g) => g.name || g.id).join(", ")}</>}. The AP
+          itself keeps its current configuration.
+        </p>
+      ),
+      confirmLabel: "Remove device",
+      danger: true,
+    });
+    if (!ok) return;
+    await save(
+      {
+        ...cfg,
+        hosts: cfg.hosts.filter((x) => x.id !== h.id),
+        groups: cfg.groups.map((g) => ({ ...g, host: g.host.filter((x) => x !== h.id) })),
+      },
+      `Removed ${hostLabel(h)}`,
+    );
+    if (selected === h.id) setSelected(null);
+  };
+
+  return (
+    <div className="page">
+      <header className="page-head">
+        <div>
+          <h1>Devices</h1>
+          <p>
+            {cfg.hosts.length === 0
+              ? "No access points yet"
+              : `${online} of ${polled} access points reachable · polled ${fmtAgo(polledAgo)}`}
+          </p>
+        </div>
+        <div className="row">
+          <button type="button" className="btn" onClick={() => void pollNow()} disabled={polling}>
+            {polling ? <span className="spinner" aria-hidden="true" /> : <Icon name="refresh" />}
+            {polling ? "Polling…" : "Poll now"}
+          </button>
+          <button type="button" className="btn btn-primary" onClick={addDevice}>
+            <Icon name="plus" />
+            Add device
+          </button>
+        </div>
+      </header>
+
+      {cfg.hosts.length === 0 ? (
+        <div className="card">
+          <Empty
+            title="Add your first access point"
+            action={
+              <button type="button" className="btn btn-primary" onClick={addDevice}>
+                <Icon name="plus" />
+                Add device
+              </button>
+            }
+          >
+            The controller reaches each AP over SSH to read status and push Wi-Fi config.
+          </Empty>
+        </div>
+      ) : (
+        <>
+          <div className="stats">
+            <div className="card stat">
+              <span className="stat-label">Reachable</span>
+              <span className="stat-value">
+                {online}
+                <small> / {polled}</small>
+              </span>
+              <div className="segbar" aria-hidden="true">
+                {rows
+                  .filter((r) => r.state !== "disabled")
+                  .map((r) => (
+                    <span key={r.h.id} className={r.state === "offline" ? "off" : r.state === "unknown" ? "unk" : ""} />
+                  ))}
+              </div>
+            </div>
+            <div className="card stat">
+              <span className="stat-label">Unreachable</span>
+              <span className={`stat-value${offline ? " bad" : ""}`}>{offline}</span>
+              <span className="stat-note">
+                {offline === 0
+                  ? "Every polled AP answered"
+                  : rows
+                      .filter((r) => r.state === "offline")
+                      .map((r) => `${hostLabel(r.h)} · silent ${fmtDuration(r.row?.lastcontact)}`)
+                      .join(", ")}
+              </span>
+            </div>
+            <div className="card stat">
+              <span className="stat-label">Wireless clients</span>
+              <span className="stat-value">{clients.length}</span>
+              <span className="stat-note">
+                {byBand.length ? byBand.map((x) => `${x.n} on ${bandLabel(x.b)}`).join(" · ") : "None connected"}
+              </span>
+            </div>
+            <a className="card stat" href="#/groups">
+              <span className="stat-label">Undeployed changes</span>
+              <span className="stat-value">
+                {pending.length}
+                <small> {pending.length === 1 ? "group" : "groups"}</small>
+              </span>
+              <span className="stat-note">
+                {pending.length ? pending.map((g) => g.name || g.id).join(", ") : "APs match saved config"}
+              </span>
+            </a>
+          </div>
+
+          <div className="split">
+            <section className="card split-main" aria-label="Access points">
+              <div className="toolbar">
+                <Segmented<Filter>
+                  label="Filter by status"
+                  value={filter}
+                  onChange={setFilter}
+                  options={[
+                    { value: "all", label: `All ${rows.length}` },
+                    { value: "online", label: `Online ${online}` },
+                    { value: "offline", label: `Unreachable ${offline}` },
+                  ]}
+                />
+                <SearchBox value={q} onChange={setQ} label="Filter devices" placeholder="Name, IP or model" />
+              </div>
+              <div className="table-wrap">
+                <table className="data">
+                  <thead>
+                    <tr>
+                      <th scope="col">Device</th>
+                      <th scope="col">Status</th>
+                      <th scope="col">Clients</th>
+                      {extraCols.map((c) => (
+                        <th key={c} scope="col">
+                          {columnLabel(DEVICE_COLUMNS, c)}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shown.map(({ h, row, state }) => {
+                      const per = BANDS.map((b) => clientCount(row, b)).filter((n): n is number => n !== undefined);
+                      const isSel = sel?.h.id === h.id;
+                      return (
+                        <tr
+                          key={h.id}
+                          className={`clickable${isSel ? " selected" : ""}`}
+                          onClick={() => setSelected(h.id)}
+                        >
+                          <td>
+                            <button
+                              type="button"
+                              className="row-button cell-title"
+                              aria-pressed={isSel}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelected(h.id);
+                              }}
+                            >
+                              <strong>{hostLabel(h)}</strong>
+                              <span>{row?.model || h.ipaddr}</span>
+                            </button>
+                          </td>
+                          <td>
+                            <StatusChip state={state} />
+                          </td>
+                          <td>
+                            {per.length ? (
+                              <>
+                                <strong>{per.reduce((a, b) => a + b, 0)}</strong>{" "}
+                                <span className="hint">{per.length > 1 ? per.join(" · ") : ""}</span>
+                              </>
+                            ) : (
+                              "—"
+                            )}
+                          </td>
+                          {extraCols.map((c) => (
+                            <td key={c}>{cellFor(c, row, h)}</td>
+                          ))}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                {shown.length === 0 && <Empty title="No devices match">Try another filter or search.</Empty>}
+              </div>
+            </section>
+
+            {sel && (
+              <DevicePanel
+                key={sel.h.id}
+                host={sel.h}
+                row={sel.row}
+                state={sel.state}
+                onAction={(kind) => setDialog({ kind, host: sel.h })}
+                onRemove={() => void remove(sel.h)}
+              />
+            )}
+          </div>
+        </>
+      )}
+
+      {dialog?.kind === "ping" && <PingDialog host={dialog.host} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "script" && <ScriptDialog host={dialog.host} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "firmware" && <FirmwareDialog host={dialog.host} onClose={() => setDialog(null)} />}
+      {(dialog?.kind === "edit" || dialog?.kind === "add") && (
+        <HostEditor
+          initial={dialog.host}
+          isNew={dialog.kind === "add"}
+          onClose={() => {
+            if (dialog.kind === "add") setSelected(dialog.host.id);
+            setDialog(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function DevicePanel({
+  host,
+  row,
+  state,
+  onAction,
+  onRemove,
+}: {
+  host: Host;
+  row: StatusHost | undefined;
+  state: LineState;
+  onAction: (k: DialogKind) => void;
+  onRemove: () => void;
+}) {
+  const [activity, setActivity] = useState<ActivityPoint[] | null>(null);
+  const reachable = state === "online";
+  const href = safeHref(host.url);
+
+  useEffect(() => {
+    let live = true;
+    apiGet<{ activity: ActivityPoint[] }>(`/api/v1/hosts/${encodeURIComponent(host.id)}/activity`)
+      .then((r) => live && setActivity(r.activity.slice(-24)))
+      .catch(() => live && setActivity([]));
+    return () => {
+      live = false;
+    };
+  }, [host.id, row?.lastcontact]);
+
+  const missed = activity?.filter((a) => !a.value).length ?? 0;
+  const summary = !activity
+    ? "Loading…"
+    : activity.length === 0
+      ? "No poll history yet"
+      : missed === 0
+        ? `Answered all ${activity.length} hourly polls`
+        : `Missed ${missed} of ${activity.length} hourly polls`;
+
+  const radios = BANDS.filter((b) => row?.[`channels${b}`] || clientCount(row, b) !== undefined).map((b) => {
+    const n = clientCount(row, b) ?? 0;
+    return { b, ch: row?.[`channels${b}`] || "—", clients: n === 0 ? "No clients" : `${n} client${n === 1 ? "" : "s"}` };
+  });
+
+  const facts: [string, string][] = [
+    ["MAC", row?.mac || "—"],
+    ["Hostname", row?.hostname || "—"],
+    ["Software", row?.software || "—"],
+    ["Load", row?.load || "—"],
+    ["Uptime", reachable ? fmtDuration(row?.uptime) : "—"],
+    ["SSH", `${host.username}@${host.ipaddr}:${host.port}`],
+    ["Trunk port", host.trunk_port || "none (no VLANs)"],
+    ["Mgmt VLAN", `${host.mgmt_vlan} (untagged)`],
+    ["Mode", host.dumb_ap ? "Dumb AP" : "Router services on"],
+  ];
+
+  return (
+    <aside className="card panel split-side" aria-label={`${hostLabel(host)} details`}>
+      <div className="stack" style={{ gap: 10 }}>
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <StatusChip state={state} />
+          {href && (
+            <a href={href} target="_blank" rel="noreferrer" className="btn btn-quiet btn-sm">
+              Open LuCI
+              <Icon name="external" size={14} />
+            </a>
+          )}
+        </div>
+        <div>
+          <h2>{hostLabel(host)}</h2>
+          <p className="muted" style={{ margin: "2px 0 0", fontSize: "0.8125rem" }}>
+            {row?.model ? `${row.model} · ` : ""}
+            <span className="mono">{host.ipaddr}</span>
+          </p>
+        </div>
+      </div>
+
+      <div className="panel-actions">
+        <button type="button" className="btn" disabled={!reachable} onClick={() => onAction("ping")}>
+          <Icon name="ping" />
+          Ping
+        </button>
+        <button type="button" className="btn" disabled={!reachable} onClick={() => onAction("script")}>
+          <Icon name="terminal" />
+          Run script
+        </button>
+        <button type="button" className="btn" disabled={!reachable} onClick={() => onAction("firmware")}>
+          <Icon name="chip" />
+          Firmware
+        </button>
+        <button type="button" className="btn" onClick={() => onAction("edit")}>
+          <Icon name="edit" />
+          Edit
+        </button>
+      </div>
+      {!reachable && state !== "disabled" && (
+        <p className="hint" style={{ margin: "-8px 0 0" }}>
+          Ping, scripts and firmware need the AP to answer a poll first.
+        </p>
+      )}
+
+      <div className="stack" style={{ gap: 8 }}>
+        <div className="row" style={{ justifyContent: "space-between" }}>
+          <h3>Reachability</h3>
+          <span className="hint">hourly, last 24 h</span>
+        </div>
+        <div className="bars" role="img" aria-label={summary}>
+          {activity?.map((a) => (
+            <span key={a.timestamp} className={a.value ? "" : "miss"} title={new Date(a.timestamp * 1000).toLocaleString()} />
+          ))}
+        </div>
+        <span className="hint">{summary}</span>
+      </div>
+
+      {radios.length > 0 && (
+        <div className="stack" style={{ gap: 8 }}>
+          <h3>Radios</h3>
+          {radios.map((r) => (
+            <div key={r.b} className="radio-row">
+              <b>{bandLabel(r.b)}</b>
+              <span className="mono">ch {r.ch}</span>
+              <span>{r.clients}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="stack" style={{ gap: 4 }}>
+        <h3>Details</h3>
+        <dl className="facts">
+          {facts.map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+
+      <button type="button" className="btn btn-link-danger" style={{ alignSelf: "flex-start" }} onClick={onRemove}>
+        <Icon name="trash" size={15} />
+        Remove device
+      </button>
+    </aside>
+  );
+}

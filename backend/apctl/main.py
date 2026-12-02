@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
+from apctl.deploy_history import count_results, deploy_status, group_fingerprint, record_deploy
 from apctl.deploy_service import deploy_group
 from apctl.firmware_service import (
     FirmwareError,
@@ -223,7 +224,23 @@ async def api_deploy(
             ssh_cfg=_ssh_cfg(settings),
             verbose=verbose,
         )
+        ok, total = count_results(out) if verbose else (None, None)
+        record_deploy(
+            _state_dir(settings),
+            group.id,
+            fingerprint=group_fingerprint(cfg, group),
+            ok=ok,
+            total=total,
+        )
     return {"stdout": out, "stderr": ""}
+
+
+@router.get("/deploys")
+async def api_deploys(request: Request) -> dict:
+    """Per-group last deploy time/result and whether saved config differs from it."""
+    settings = get_settings(request)
+    cfg = get_store(request).load()
+    return {"groups": deploy_status(cfg, _state_dir(settings))}
 
 
 @router.post("/hosts/{host_id}/ping")
