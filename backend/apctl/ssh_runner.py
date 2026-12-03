@@ -85,7 +85,7 @@ def _sshpass_env(password: str) -> dict[str, str]:
 
 
 async def scp_upload(
-    local: Path,
+    local: Path | Sequence[Path],
     remote_path: str,
     *,
     user: str,
@@ -98,11 +98,18 @@ async def scp_upload(
 ) -> tuple[int, str, str]:
     """Upload ``local`` to ``user@host:remote_path``.
 
+    ``local`` may be several files, uploaded in one connection; ``remote_path``
+    must then be a directory (e.g. ``/tmp/``) and each file keeps its name.
+
     ``user``/``host`` are model-validated (no leading '-', no metachars) before
     reaching here, so they cannot be reparsed as scp options.
     """
     cfg = cfg or SshConfig()
     dest = f"{user}@{host}:{remote_path}"
+    if isinstance(local, (str, os.PathLike)):
+        sources = [os.fspath(local)]
+    else:
+        sources = [os.fspath(x) for x in local]
     if use_key and keyfile and keyfile.is_file():
         args = [
             "scp",
@@ -113,7 +120,7 @@ async def scp_upload(
             "-P",
             str(port),
             "--",
-            os.fspath(local),
+            *sources,
             dest,
         ]
         return await run_cmd(args, timeout=cfg.timeout)
@@ -126,7 +133,7 @@ async def scp_upload(
         "-P",
         str(port),
         "--",
-        os.fspath(local),
+        *sources,
         dest,
     ]
     return await run_cmd(args, timeout=cfg.timeout, env=_sshpass_env(password))

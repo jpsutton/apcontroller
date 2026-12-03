@@ -6,14 +6,14 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from apctl import dhcp_bindings
+from apctl import collect, dhcp_bindings
 from apctl.models import Host, RootConfig
 from apctl.ssh_runner import SshConfig, scp_upload, ssh_exec
 from apctl.validation import confine_path
 
 # Cap the untrusted stdout a managed AP can push back, so a compromised/hostile
 # AP cannot exhaust controller memory or disk via a giant agent payload.
-MAX_AGENT_BYTES = 256 * 1024
+MAX_AGENT_BYTES = 1024 * 1024
 POLL_CONCURRENCY = 8
 
 
@@ -63,7 +63,28 @@ def _per_host_timeout(ssh_cfg: SshConfig) -> float:
     return ssh_cfg.timeout * 2 + 10
 
 
-async def poll_host(host: Host, *, basepath: Path, agent_path: Path, ssh_cfg: SshConfig) -> None:
+COLLECTOR = "apctl-collect.uc"
+LEGACY_AGENT = "apcontroller-agent"
+# Run the ucode collector; fall back to the shell agent when ucode or one of
+# its modules is missing (stock or older firmware). The collector prints only
+# at the very end, so a failed run leaves no partial output.
+REMOTE_CMD = f"ucode /tmp/{COLLECTOR} 2>/dev/null || /tmp/{LEGACY_AGENT}"
+
+
+def raw_path(basepath: Path, host: Host) -> Path:
+    """Last raw collector output (format 4), kept for diagnostics."""
+    return confine_path(basepath, f"{host.ipaddr}-{host.id}.raw.json")
+
+
+def _write_private(path: Path, text: str) -> None:
+    path.write_text(text, encoding="utf-8")
+    try:
+        path.chmod(0o600)
+    except OSError:
+        pass
+
+
+async def poll_host(host: Host, *, basepath: Path, agent_paths: list[Path], ssh_cfg: SshConfig) -> None:
     if not host.enabled or not host.ipaddr or not host.username:
         return
     use_key = host.usekeyfile
@@ -72,8 +93,8 @@ async def poll_host(host: Host, *, basepath: Path, agent_path: Path, ssh_cfg: Ss
 
     now = time.time()
     rc, _, _ = await scp_upload(
-        agent_path,
-        "/tmp/apcontroller-agent",
+        agent_paths,
+        "/tmp/",
         user=host.username,
         host=host.ipaddr,
         port=host.port,
@@ -85,8 +106,9 @@ async def poll_host(host: Host, *, basepath: Path, agent_path: Path, ssh_cfg: Ss
     if rc != 0:
         _record_poll(basepath, host, now, False, f"agent upload failed (exit {rc})")
         return
+    remote = REMOTE_CMD if any(p.name == COLLECTOR for p in agent_paths) else f"/tmp/{LEGACY_AGENT}"
     code, out, _ = await ssh_exec(
-        "/tmp/apcontroller-agent",
+        remote,
         user=host.username,
         host=host.ipaddr,
         port=host.port,
@@ -95,26 +117,34 @@ async def poll_host(host: Host, *, basepath: Path, agent_path: Path, ssh_cfg: Ss
         password=pw,
         cfg=ssh_cfg,
     )
+    received_at = time.time()
     if code != 0 or not out.strip():
         # Keep the last good payload; the poll record marks it as stale.
         _record_poll(basepath, host, now, False, f"agent run failed (exit {code})")
         return
-    # Cap the size of untrusted agent output before persisting it.
-    out_path = confine_path(basepath, f"{host.ipaddr}-{host.id}")
-    payload = out[:MAX_AGENT_BYTES]
-    out_path.write_text(payload, encoding="utf-8")
+    # Untrusted output: cap it, then parse defensively.
+    text = out[:MAX_AGENT_BYTES]
     try:
-        out_path.chmod(0o600)
-    except OSError:
-        pass
+        doc = json.loads(text)
+    except (ValueError, RecursionError):
+        doc = None
+    if not isinstance(doc, dict):
+        _record_poll(basepath, host, now, False, "agent output is not a JSON object")
+        return
+    if doc.get("format") == collect.FORMAT:
+        status = collect.normalize(doc, received_at)
+        if status is None:
+            _record_poll(basepath, host, now, False, "collector output is malformed")
+            return
+        _write_private(raw_path(basepath, host), text)
+    else:
+        status = doc  # legacy shell agent: already in the status shape
+    _write_private(confine_path(basepath, f"{host.ipaddr}-{host.id}"), json.dumps(status))
     _record_poll(basepath, host, now, True)
     # Fold this AP's DHCP-snooped bindings into the controller-wide table.
-    # Untrusted input: any parse problem just skips the merge.
     try:
-        agent = json.loads(payload)
-        if isinstance(agent, dict):
-            dhcp_bindings.merge(basepath, agent, int(now))
-    except (ValueError, RecursionError, OSError):
+        dhcp_bindings.merge(basepath, status, int(received_at))
+    except (ValueError, OSError):
         pass
 
 
@@ -125,9 +155,11 @@ async def poll_all(cfg: RootConfig, *, bundle_path: Path, state_dir: Path, ssh_c
         base.chmod(0o700)
     except OSError:
         pass
-    agent = bundle_path / "apcontroller-agent"
+    agent = bundle_path / LEGACY_AGENT
     if not agent.is_file():
         raise FileNotFoundError(f"Missing agent at {agent}")
+    collector = bundle_path / COLLECTOR
+    agent_paths = [collector, agent] if collector.is_file() else [agent]
 
     sem = asyncio.Semaphore(POLL_CONCURRENCY)
     per_host = _per_host_timeout(ssh_cfg)
@@ -136,7 +168,7 @@ async def poll_all(cfg: RootConfig, *, bundle_path: Path, state_dir: Path, ssh_c
         async with sem:
             try:
                 await asyncio.wait_for(
-                    poll_host(h, basepath=base, agent_path=agent, ssh_cfg=ssh_cfg),
+                    poll_host(h, basepath=base, agent_paths=agent_paths, ssh_cfg=ssh_cfg),
                     timeout=per_host,
                 )
             except (asyncio.TimeoutError, OSError) as e:

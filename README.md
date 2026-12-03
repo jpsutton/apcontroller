@@ -20,7 +20,7 @@ This standalone port is released under the same **GNU GPLv3** license as the ori
 
 - REST API under `/api/v1/*` (OpenAPI: [openapi.json](openapi.json), live `/docs` when the server runs).
 - JSON config file (no UCI on the controller): hosts, Wi‑Fi definitions, AP groups, global interval/path/columns, additional shell script text.
-- Scheduled polling (same SSH/`apcontroller-agent` flow as the original `/usr/bin/apcontroller`).
+- Scheduled polling over SSH with a single-process status collector; see [Status collection](#status-collection).
 - Deploy to groups (same JSON + `apcontroller-agent-setconfig` flow as `apcontroller-sendconfig`).
 - Per-device ping, activity log, and script execution.
 - Optional per-SSID band steering (usteer + 802.11k/v); see [Band steering](#band-steering).
@@ -314,6 +314,40 @@ OpenWrt. For a unit on TP-Link stock firmware, install the release's
 Because the image has no `dnsmasq`, `odhcpd` or `firewall4`, the per-host
 **dumb AP** setting has no effect on it: the AP is always a pure bridge.
 
+## Status collection
+
+Each poll uploads two files to `/tmp` on the AP in one SSH connection and
+runs the first that works:
+
+1. `share/apcontroller/apctl-collect.uc`, a `ucode` script (OpenWrt's own
+   scripting language, already on every current image for its Wi-Fi scripts).
+   In one process it dumps the raw `nl80211` interface, station and channel
+   survey data, the `ubus` replies of `system`, `network.wireless`,
+   `hostapd.*` (client capabilities) and `usteer`, and a few files (ARP
+   table, DHCP snooping table, leases, interface counters) as one JSON
+   document. It does no per-client work on the AP and strips credentials (SSID
+   keys) before output. On the author's EAP613s it takes about 160 ms with 18
+   clients, against about 2 s for the shell agent.
+2. `apcontroller-agent`, the original shell agent, for APs without `ucode` or
+   its `nl80211`/`ubus`/`fs` modules.
+
+The controller parses the raw document (`backend/apctl/collect.py`). Every
+section carries the AP's monotonic time and the document pairs it with the AP's
+wall clock, so all AP times are converted with that AP's own clock and the
+moment the output arrived: APs without NTP can be hours apart. For each client
+this gives `inactive` (ms since the AP last heard it) and `last_seen`
+(controller time).
+
+After a client roams or is steered, the AP or band it left keeps listing it
+until its inactivity timer runs out (5 minutes by default). The status page
+therefore shows each client MAC once, from the AP and band with the most recent
+`last_seen`.
+
+The last raw document per AP is kept next to the status cache
+(`<ip>-<id>.raw.json`, mode 0600) for diagnostics.
+`backend/tests/fixtures/anonymize.py` turns such documents into test fixtures
+(consistent fake MACs, addresses, SSIDs and host names, no credentials).
+
 ## Client names and addresses
 
 The Clients page shows each wireless client's IP address, host name and vendor.
@@ -338,15 +372,14 @@ wireless clients and the network's DHCP server:
   host name the client sends (DHCP option 12, or 81). Names are reduced to
   letters, digits, `.`, `_` and `-`.
 
-The agent reports the table with every poll, and the controller merges the
-tables of all APs (newest observation wins, per field). A client that roams to
+Every poll reports the table, and the controller merges the tables of all APs
+(newest observation wins, per field). A client that roams to
 another AP without a new DHCP exchange keeps its name and address.
 
 A client that was already connected when the daemon started appears at its
 next DHCP exchange: a reconnect, or a lease renewal at half the lease time.
-Clients with static addresses never use DHCP and are not found this way. On
-stock OpenWrt the agent falls back to the AP's own leases and LuCI host hints,
-which in a dumb-AP setup know almost nothing.
+Clients with static addresses never use DHCP and are not found this way; the
+AP's ARP table fills in those that talk to the AP itself.
 
 The daemon's source and tests are in `firmware/packages/apctl-dhcpsnoop/`:
 `make -C firmware/packages/apctl-dhcpsnoop/test check` runs the parser unit
