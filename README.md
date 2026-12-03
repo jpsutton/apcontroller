@@ -1,20 +1,21 @@
 # AP Controller
 
-A standalone management host for OpenWrt access points: a FastAPI service plus a React SPA, packaged as a normal Linux app or OCI container. Access points keep running the stock `apcontroller-agent` scripts (shipped under `share/apcontroller/`); only the controller itself leaves LuCI.
+A controller for OpenWrt access points: a FastAPI service and a React web UI, packaged as a normal Linux app or an OCI container. It manages APs over SSH: it polls their status and clients, deploys Wi‑Fi and VLAN configuration to groups of APs, and can flash them with a stripped-down OpenWrt image built for the job.
 
 ## Credits
 
-This project is a standalone extraction of **[apcontroller](https://github.com/obsy/apcontroller)** by **Cezary Jackiewicz** (`cezary@eko.one.pl`). The original work is an OpenWrt/LuCI application for monitoring access points and deploying Wi‑Fi configuration without installing extra packages on the APs.
+AP Controller began as a standalone port of **[apcontroller](https://github.com/obsy/apcontroller)** by **Cezary Jackiewicz** (`cezary@eko.one.pl`), an OpenWrt/LuCI application for monitoring access points and deploying Wi‑Fi configuration without installing extra packages on them.
 
-Almost everything useful here comes from that project:
+It has since grown well beyond a port: its own web UI and API, band steering, client names and addresses from DHCP snooping, a single-process status collector, VLAN provisioning with automatic rollback, and its own AP firmware image. Its foundations still come from Cezary's project, and we are grateful for them:
 
-- The on-AP agent scripts (`apcontroller-agent`, `apcontroller-agent-setconfig`, and the default device scripts)
-- The polling, deploy, and grouping model
-- The UCI configuration schema this app still imports
+- the model of managing APs over plain SSH, and of grouping APs and Wi‑Fi definitions for deploys;
+- the on-AP scripts `apcontroller-agent-setconfig` (extended here) and the default device scripts;
+- `apcontroller-agent`, still used for APs that cannot run the new collector;
+- the UCI configuration schema this app can import.
 
-If you want the controller to run **on** OpenWrt itself, use Cezary’s original packages (`apcontroller` and `luci-app-apcontroller`) from [obsy/apcontroller](https://github.com/obsy/apcontroller). This repository only rehosts the management plane as a normal Linux or container app.
+If you want a controller that runs **on** OpenWrt itself, use Cezary’s original packages (`apcontroller` and `luci-app-apcontroller`) from [obsy/apcontroller](https://github.com/obsy/apcontroller).
 
-This standalone port is released under the same **GNU GPLv3** license as the original.
+AP Controller is released under the same **GNU GPLv3** license as the original.
 
 ## Features
 
