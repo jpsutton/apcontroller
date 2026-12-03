@@ -27,6 +27,7 @@ from apctl.firmware_service import (
     load_manifest,
 )
 from apctl.models import RootConfig
+from apctl.ntp_service import ChronyManager
 from apctl.poll_service import poll_all
 from apctl.scripts_service import list_scripts
 from apctl.settings import Settings, cors_list
@@ -160,7 +161,19 @@ async def api_put_config(request: Request, body: RootConfig) -> dict:
     store = get_store(request)
     _preserve_secrets(body, store.load())
     store.save(body)
+    ntp: ChronyManager | None = getattr(request.app.state, "ntp", None)
+    if ntp is not None:
+        await ntp.apply(body.ntp, body.hosts)
     return {"ok": True}
+
+
+@router.get("/ntp")
+async def api_ntp(request: Request) -> dict:
+    """The controller's NTP relay: mode, chronyd state and sync, and what APs are told."""
+    ntp: ChronyManager | None = getattr(request.app.state, "ntp", None)
+    if ntp is None:
+        return {"mode": None, "available": False, "running": False}
+    return await ntp.status()
 
 
 @router.get("/additional-script", response_class=PlainTextResponse)
@@ -433,10 +446,18 @@ async def lifespan(app: FastAPI):
     app.state.poll_lock = asyncio.Lock()
     app.state.deploy_lock = asyncio.Lock()
     app.state.poll_task = asyncio.create_task(_scheduler(app))
+    settings: Settings = app.state.settings
+    app.state.ntp = ChronyManager(_state_dir(settings))
+    try:
+        cfg = app.state.store.load()
+        await app.state.ntp.apply(cfg.ntp, cfg.hosts)
+    except Exception:
+        log.exception("starting the NTP relay failed")
     yield
     app.state.poll_task.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await app.state.poll_task
+    await app.state.ntp.stop()
 
 
 async def _limit_body_size(request: Request, call_next):

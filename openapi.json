@@ -302,6 +302,55 @@
         }
       }
     },
+    "/api/v1/ntp": {
+      "get": {
+        "summary": "Api Ntp",
+        "description": "The controller's NTP relay: mode, chronyd state and sync, and what APs are told.",
+        "operationId": "api_ntp_api_v1_ntp_get",
+        "parameters": [
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Api Ntp Api V1 Ntp Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/additional-script": {
       "get": {
         "summary": "Api Get Additional Script",
@@ -1080,6 +1129,58 @@
         ],
         "title": "Host"
       },
+      "NtpSettings": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "title": "Mode",
+            "default": "relay"
+          },
+          "upstream": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Upstream"
+          },
+          "listen_port": {
+            "type": "integer",
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Listen Port",
+            "default": 123
+          },
+          "advertise_host": {
+            "type": "string",
+            "title": "Advertise Host",
+            "default": ""
+          },
+          "advertise_port": {
+            "type": "integer",
+            "maximum": 65535.0,
+            "minimum": 0.0,
+            "title": "Advertise Port",
+            "default": 0
+          },
+          "servers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Servers"
+          },
+          "allow": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Allow"
+          }
+        },
+        "type": "object",
+        "title": "NtpSettings",
+        "description": "Time service for the managed APs.\n\nrelay    -- the controller syncs to ``upstream`` and serves that time\n            (chronyd -x: it never sets the host clock). Default.\nlocal    -- the controller serves its own clock with no upstream, at a\n            high stratum (air-gapped sites whose host has its own source).\nexternal -- the controller serves nothing; APs use ``servers``.\noff      -- APs are left alone (an AP this controller configured before is\n            returned to OpenWrt's default servers once)."
+      },
       "RootConfig": {
         "properties": {
           "global": {
@@ -1117,6 +1218,9 @@
             "type": "string",
             "title": "Additional Script",
             "default": ""
+          },
+          "ntp": {
+            "$ref": "#/components/schemas/NtpSettings"
           }
         },
         "type": "object",

@@ -1,0 +1,160 @@
+#!/bin/sh
+# apctl-ntp-setup MODE [SERVER...]
+#
+# Point this AP's time sync at the NTP servers the controller chose.
+#
+#   uci SERVER...      OpenWrt's own client (sysntpd) with these servers.
+#                      Port 123 only: sysntpd validates entries as host names
+#                      and refuses to start ntpd for a "host:port" entry.
+#   custom SERVER...   sysntpd off; our own procd service runs busybox ntpd
+#                      with "host:port" servers.
+#   default            Back to OpenWrt's default servers (undo the above).
+#
+# SERVER is a host, host:port or [v6]:port. "AUTO" (or "AUTO:port") stands for
+# the controller as this AP sees it: the SSH client address.
+#
+# Before changing anything the AP queries the new servers once without setting
+# its clock; when none answers with a synchronised time, nothing changes.
+#
+# Prints one line: "unchanged", "changed", or "unreachable <servers>".
+# Idempotent: run it as often as you like.
+
+SVC=/etc/init.d/apctl-ntp
+SERVERS_FILE=/etc/apctl-ntp.servers
+DEFAULTS="0.openwrt.pool.ntp.org 1.openwrt.pool.ntp.org 2.openwrt.pool.ntp.org 3.openwrt.pool.ntp.org"
+
+mode=$1
+[ $# -gt 0 ] && shift
+
+ctrl=${SSH_CONNECTION%% *}
+servers=""
+for s in "$@"; do
+	case "$s" in
+		AUTO) s=$ctrl ;;
+		AUTO:*)
+			case "$ctrl" in
+				*:*) s="[$ctrl]:${s#AUTO:}" ;;
+				*) s="$ctrl:${s#AUTO:}" ;;
+			esac
+			;;
+	esac
+	servers="${servers:+$servers }$s"
+done
+
+case "$mode" in
+	uci|custom) [ -n "$servers" ] || { echo "error no servers"; exit 2; } ;;
+	default) servers=$DEFAULTS ;;
+	*) echo "error unknown mode $mode"; exit 2 ;;
+esac
+
+custom_on() {
+	[ -x "$SVC" ] && "$SVC" enabled 2>/dev/null
+}
+
+# Current state, as "enabled|servers|custom-servers".
+state() {
+	en=$(uci -q get system.ntp.enabled)
+	srv=$(uci -q get system.ntp.server)
+	cus=""
+	custom_on && cus=$(cat "$SERVERS_FILE" 2>/dev/null)
+	echo "${en:-1}|$srv|$cus"
+}
+
+case "$mode" in
+	uci|default) want="1|$servers|" ;;
+	custom) want="0|$(uci -q get system.ntp.server)|$servers" ;;
+esac
+
+if [ "$(state)" = "$want" ]; then
+	echo unchanged
+	exit 0
+fi
+
+# Query one server without touching the clock; succeed when it answers with
+# a synchronised time. busybox ntpd -w never exits by itself once a server
+# answers, so watch its per-reply output ("reply from ...: ... strat:N" for a
+# usable peer, "peer is unsynced" otherwise) for up to 8 s.
+probe() {
+	out=/tmp/apctl-ntp-probe.$$
+	ntpd -n -q -w -p "$1" >"$out" 2>&1 &
+	pid=$!
+	i=0
+	while [ $i -lt 8 ]; do
+		sleep 1
+		i=$((i + 1))
+		grep -q 'reply from .*strat:' "$out" && break
+		kill -0 "$pid" 2>/dev/null || break
+	done
+	kill "$pid" 2>/dev/null
+	wait "$pid" 2>/dev/null
+	grep -q 'reply from .*strat:' "$out"
+	rc=$?
+	rm -f "$out"
+	return $rc
+}
+
+if [ "$mode" != default ]; then
+	ok=""
+	for s in $servers; do
+		if probe "$s"; then
+			ok=1
+			break
+		fi
+	done
+	if [ -z "$ok" ]; then
+		echo "unreachable $servers"
+		exit 0
+	fi
+fi
+
+remove_custom() {
+	if [ -x "$SVC" ]; then
+		"$SVC" stop 2>/dev/null
+		"$SVC" disable 2>/dev/null
+	fi
+	rm -f "$SVC" "$SERVERS_FILE"
+}
+
+uci -q get system.ntp >/dev/null || uci set system.ntp=timeserver
+
+case "$mode" in
+	uci|default)
+		remove_custom
+		uci set system.ntp.enabled=1
+		uci -q delete system.ntp.server
+		for s in $servers; do
+			uci add_list system.ntp.server="$s"
+		done
+		uci commit system
+		/etc/init.d/sysntpd restart
+		;;
+	custom)
+		uci set system.ntp.enabled=0
+		uci commit system
+		/etc/init.d/sysntpd stop 2>/dev/null
+		echo "$servers" > "$SERVERS_FILE"
+		cat > "$SVC" <<'EOF'
+#!/bin/sh /etc/rc.common
+# Written by apcontroller's apctl-ntp-setup: busybox ntpd for NTP servers on
+# a port other than 123, which sysntpd cannot use.
+START=98
+USE_PROCD=1
+
+start_service() {
+	procd_open_instance
+	procd_set_param command /usr/sbin/ntpd -n -N
+	[ -x /usr/sbin/ntpd-hotplug ] && procd_append_param command -S /usr/sbin/ntpd-hotplug
+	for s in $(cat /etc/apctl-ntp.servers); do
+		procd_append_param command -p "$s"
+	done
+	procd_set_param respawn
+	procd_close_instance
+}
+EOF
+		chmod 755 "$SVC"
+		"$SVC" enable
+		"$SVC" restart
+		;;
+esac
+
+echo changed

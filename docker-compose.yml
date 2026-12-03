@@ -5,6 +5,11 @@ services:
     # "0.0.0.0:8084:8080" AND set APCTRL_API_KEY (and remove APCTRL_ALLOW_INSECURE_BIND).
     ports:
       - "127.0.0.1:8084:8080"
+      # NTP relay for the APs (Settings > Time). The APs must reach this port,
+      # so it is published on all addresses; the controller answers only the
+      # configured APs. If 123/udp is taken on the host, publish another host
+      # port (e.g. "1123:123/udp") and set "Port the APs use" to it.
+      - "123:123/udp"
     read_only: true
     tmpfs:
       - /tmp
