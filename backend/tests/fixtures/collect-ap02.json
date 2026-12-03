@@ -1,0 +1,1383 @@
+{
+ "clock": {
+  "monotonic": 2280.46266552,
+  "realtime": 1778716591.1998
+ },
+ "end": 2280.511291766,
+ "format": 4,
+ "sections": [
+  {
+   "data": {
+    "load": [
+     22784,
+     14304,
+     8320
+    ],
+    "localtime": 1778716591,
+    "memory": {
+     "available": 177774592,
+     "buffered": 0,
+     "cached": 13524992,
+     "free": 194928640,
+     "shared": 319488,
+     "total": 254537728
+    },
+    "root": {
+     "avail": 6548,
+     "free": 6548,
+     "total": 6912,
+     "used": 364
+    },
+    "swap": {
+     "free": 0,
+     "total": 0
+    },
+    "tmp": {
+     "avail": 123972,
+     "free": 123972,
+     "total": 124284,
+     "used": 312
+    },
+    "uptime": 2281
+   },
+   "name": "system",
+   "t": 2280.465700807
+  },
+  {
+   "data": {
+    "board_name": "tplink,eap613-v1",
+    "hostname": "ap",
+    "kernel": "6.12.87",
+    "model": "TP-Link EAP613 v1",
+    "release": {
+     "builddate": "1778712129",
+     "description": "OpenWrt 25.12.4 r32933-4ccb782af7",
+     "distribution": "OpenWrt",
+     "firmware_url": "https://downloads.openwrt.org/",
+     "revision": "r32933-4ccb782af7",
+     "target": "ramips/mt7621",
+     "version": "25.12.4"
+    },
+    "rootfs_type": "squashfs",
+    "system": "MediaTek MT7621 ver:1 eco:3"
+   },
+   "name": "board",
+   "t": 2280.467075677
+  },
+  {
+   "data": "APCTL_IMAGE_VERSION='25.12.4-apctl.6bf742b'\nAPCTL_OPENWRT_RELEASE='25.12.4'\n",
+   "name": "apctl-image",
+   "t": 2280.467409525
+  },
+  {
+   "data": {
+    "radio0": {
+     "autostart": true,
+     "config": {
+      "band": "2g",
+      "channel": "1",
+      "htmode": "HE20",
+      "path": "1e140000.pcie/pci0000:00/0000:00:01.0/0000:02:00.0",
+      "type": "mac80211"
+     },
+     "disabled": false,
+     "interfaces": [
+      {
+       "config": {
+        "bss_transition": true,
+        "device": [
+         "radio0"
+        ],
+        "encryption": "psk2",
+        "hidden": false,
+        "ieee80211k": true,
+        "isolate": false,
+        "mode": "ap",
+        "network": [
+         "vlan1"
+        ],
+        "radios": [],
+        "ssid": "ssid-1"
+       },
+       "ifname": "phy0-ap0",
+       "section": "wifinet1",
+       "stations": [],
+       "vlans": []
+      },
+      {
+       "config": {
+        "bss_transition": true,
+        "device": [
+         "radio0"
+        ],
+        "encryption": "psk2",
+        "hidden": false,
+        "ieee80211k": true,
+        "isolate": false,
+        "mode": "ap",
+        "network": [
+         "vlan3"
+        ],
+        "radios": [],
+        "ssid": "ssid-2"
+       },
+       "ifname": "phy0-ap1",
+       "section": "wifinet3",
+       "stations": [],
+       "vlans": []
+      },
+      {
+       "config": {
+        "bss_transition": true,
+        "device": [
+         "radio0"
+        ],
+        "encryption": "psk2",
+        "hidden": false,
+        "ieee80211k": true,
+        "isolate": false,
+        "mode": "ap",
+        "network": [
+         "lan"
+        ],
+        "radios": [],
+        "ssid": "ssid-3"
+       },
+       "ifname": "phy0-ap2",
+       "section": "wifinet5",
+       "stations": [],
+       "vlans": []
+      },
+      {
+       "config": {
+        "bss_transition": true,
+        "device": [
+         "radio0"
+        ],
+        "encryption": "psk2",
+        "hidden": false,
+        "ieee80211k": true,
+        "isolate": false,
+        "mode": "ap",
+        "network": [
+         "lan"
+        ],
+        "radios": [],
+        "ssid": "ssid-4"
+       },
+       "ifname": "phy0-ap3",
+       "section": "wifinet7",
+       "stations": [],
+       "vlans": []
+      }
+     ],
+     "pending": false,
+     "retry_setup_failed": false,
+     "up": true
+    },
+    "radio1": {
+     "autostart": true,
+     "config": {
+      "band": "5g",
+      "channel": "36",
+      "htmode": "HE80",
+      "path": "1e140000.pcie/pci0000:00/0000:00:01.0/0000:02:00.0+1",
+      "type": "mac80211"
+     },
+     "disabled": false,
+     "interfaces": [
+      {
+       "config": {
+        "bss_transition": true,
+        "device": [
+         "radio1"
+        ],
+        "encryption": "psk2",
+        "hidden": false,
+        "ieee80211k": true,
+        "isolate": false,
+        "mode": "ap",
+        "network": [
+         "vlan1"
+        ],
+        "radios": [],
+        "ssid": "ssid-1"
+       },
+       "ifname": "phy1-ap0",
+       "section": "wifinet2",
+       "stations": [],
+       "vlans": []
+      },
+      {
+       "config": {
+        "bss_transition": true,
+        "device": [
+         "radio1"
+        ],
+        "encryption": "psk2",
+        "hidden": false,
+        "ieee80211k": true,
+        "isolate": false,
+        "mode": "ap",
+        "network": [
+         "vlan3"
+        ],
+        "radios": [],
+        "ssid": "ssid-2"
+       },
+       "ifname": "phy1-ap1",
+       "section": "wifinet4",
+       "stations": [],
+       "vlans": []
+      },
+      {
+       "config": {
+        "bss_transition": true,
+        "device": [
+         "radio1"
+        ],
+        "encryption": "psk2",
+        "hidden": false,
+        "ieee80211k": true,
+        "isolate": false,
+        "mode": "ap",
+        "network": [
+         "lan"
+        ],
+        "radios": [],
+        "ssid": "ssid-3"
+       },
+       "ifname": "phy1-ap2",
+       "section": "wifinet6",
+       "stations": [],
+       "vlans": []
+      },
+      {
+       "config": {
+        "bss_transition": true,
+        "device": [
+         "radio1"
+        ],
+        "encryption": "psk2",
+        "hidden": false,
+        "ieee80211k": true,
+        "isolate": false,
+        "mode": "ap",
+        "network": [
+         "lan"
+        ],
+        "radios": [],
+        "ssid": "ssid-4"
+       },
+       "ifname": "phy1-ap3",
+       "section": "wifinet8",
+       "stations": [],
+       "vlans": []
+      }
+     ],
+     "pending": false,
+     "retry_setup_failed": false,
+     "up": true
+    }
+   },
+   "name": "wireless",
+   "t": 2280.473136539
+  },
+  {
+   "data": [
+    {
+     "4addr": 0,
+     "center_freq1": 5210,
+     "channel_width": 3,
+     "dev": "phy1-ap3",
+     "ifname": "phy1-ap3",
+     "iftype": 3,
+     "mac": "02:00:00:00:00:24",
+     "ssid": "ssid-4",
+     "vif_radio_mask": 0,
+     "wdev": 4294967300,
+     "wiphy": 1,
+     "wiphy_freq": 5180,
+     "wiphy_tx_power_level": 2000
+    },
+    {
+     "4addr": 0,
+     "center_freq1": 5210,
+     "channel_width": 3,
+     "dev": "phy1-ap2",
+     "ifname": "phy1-ap2",
+     "iftype": 3,
+     "mac": "02:00:00:00:00:23",
+     "ssid": "ssid-3",
+     "vif_radio_mask": 0,
+     "wdev": 4294967299,
+     "wiphy": 1,
+     "wiphy_freq": 5180,
+     "wiphy_tx_power_level": 2000
+    },
+    {
+     "4addr": 0,
+     "center_freq1": 5210,
+     "channel_width": 3,
+     "dev": "phy1-ap1",
+     "ifname": "phy1-ap1",
+     "iftype": 3,
+     "mac": "02:00:00:00:00:22",
+     "ssid": "ssid-2",
+     "vif_radio_mask": 0,
+     "wdev": 4294967298,
+     "wiphy": 1,
+     "wiphy_freq": 5180,
+     "wiphy_tx_power_level": 2000
+    },
+    {
+     "4addr": 0,
+     "center_freq1": 5210,
+     "channel_width": 3,
+     "dev": "phy1-ap0",
+     "ifname": "phy1-ap0",
+     "iftype": 3,
+     "mac": "02:00:00:00:00:21",
+     "ssid": "ssid-1",
+     "vif_radio_mask": 0,
+     "wdev": 4294967297,
+     "wiphy": 1,
+     "wiphy_freq": 5180,
+     "wiphy_tx_power_level": 2000
+    },
+    {
+     "4addr": 0,
+     "center_freq1": 2412,
+     "channel_width": 1,
+     "dev": "phy0-ap3",
+     "ifname": "phy0-ap3",
+     "iftype": 3,
+     "mac": "02:00:00:00:00:20",
+     "ssid": "ssid-4",
+     "vif_radio_mask": 0,
+     "wdev": 4,
+     "wiphy": 0,
+     "wiphy_channel_type": 1,
+     "wiphy_freq": 2412,
+     "wiphy_tx_power_level": 2000
+    },
+    {
+     "4addr": 0,
+     "center_freq1": 2412,
+     "channel_width": 1,
+     "dev": "phy0-ap2",
+     "ifname": "phy0-ap2",
+     "iftype": 3,
+     "mac": "02:00:00:00:00:1f",
+     "ssid": "ssid-3",
+     "vif_radio_mask": 0,
+     "wdev": 3,
+     "wiphy": 0,
+     "wiphy_channel_type": 1,
+     "wiphy_freq": 2412,
+     "wiphy_tx_power_level": 2000
+    },
+    {
+     "4addr": 0,
+     "center_freq1": 2412,
+     "channel_width": 1,
+     "dev": "phy0-ap1",
+     "ifname": "phy0-ap1",
+     "iftype": 3,
+     "mac": "02:00:00:00:00:1e",
+     "ssid": "ssid-2",
+     "vif_radio_mask": 0,
+     "wdev": 2,
+     "wiphy": 0,
+     "wiphy_channel_type": 1,
+     "wiphy_freq": 2412,
+     "wiphy_tx_power_level": 2000
+    },
+    {
+     "4addr": 0,
+     "center_freq1": 2412,
+     "channel_width": 1,
+     "dev": "phy0-ap0",
+     "ifname": "phy0-ap0",
+     "iftype": 3,
+     "mac": "02:00:00:00:00:1d",
+     "ssid": "ssid-1",
+     "vif_radio_mask": 0,
+     "wdev": 1,
+     "wiphy": 0,
+     "wiphy_channel_type": 1,
+     "wiphy_freq": 2412,
+     "wiphy_tx_power_level": 2000
+    }
+   ],
+   "name": "interfaces",
+   "t": 2280.479167241
+  },
+  {
+   "arg": "phy1-ap3",
+   "data": [],
+   "name": "stations",
+   "t": 2280.480179612
+  },
+  {
+   "arg": "phy1-ap3",
+   "data": [
+    {
+     "dev": "phy1-ap3",
+     "survey_info": {
+      "busy": 397122,
+      "frequency": 5180,
+      "in_use": true,
+      "noise": -92,
+      "time": 2230115,
+      "time_bss_rx": 842,
+      "time_rx": 344702,
+      "time_tx": 50011
+     }
+    },
+    {
+     "dev": "phy1-ap3",
+     "survey_info": {
+      "busy": 29,
+      "frequency": 5200,
+      "noise": -92,
+      "time": 208,
+      "time_bss_rx": 0,
+      "time_rx": 28,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy1-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 5220,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy1-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 5240,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy1-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 5260,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy1-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 5280,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy1-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 5300,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy1-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 5320,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy1-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 5500,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy1-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 5520,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy1-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 5540,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy1-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 5560,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy1-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 5580,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy1-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 5600,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy1-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 5620,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy1-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 5640,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy1-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 5660,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy1-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 5680,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy1-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 5700,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy1-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 5720,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy1-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 5745,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy1-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 5765,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy1-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 5785,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy1-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 5805,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy1-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 5825,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    }
+   ],
+   "name": "survey",
+   "t": 2280.487648742
+  },
+  {
+   "arg": "phy1-ap2",
+   "data": [],
+   "name": "stations",
+   "t": 2280.488515377
+  },
+  {
+   "arg": "phy1-ap1",
+   "data": [
+    {
+     "dev": "phy1-ap1",
+     "mac": "02:00:00:00:00:05",
+     "sta_info": {
+      "ack_signal": -59,
+      "ack_signal_avg": -59,
+      "airtime_weight": 256,
+      "assoc_at_boottime": 242760614936,
+      "bss_param": {
+       "beacon_interval": 100,
+       "dtim_period": 2,
+       "short_slot_time": true
+      },
+      "chain_signal": [
+       -63,
+       -64
+      ],
+      "chain_signal_avg": [
+       -63,
+       -64
+      ],
+      "connected_time": 2038,
+      "expected_throughput": 633856,
+      "inactive_time": 1430,
+      "rx_bitrate": {
+       "bitrate": 1950,
+       "bitrate32": 1950,
+       "short_gi": true,
+       "vht_mcs": 4,
+       "vht_nss": 1,
+       "width_80": true
+      },
+      "rx_bytes": 1200193,
+      "rx_bytes64": 1200193,
+      "rx_drop_misc": 2,
+      "rx_duration": 580214,
+      "rx_packets": 10872,
+      "signal": -61,
+      "signal_avg": -61,
+      "sta_flags": [
+       254,
+       170
+      ],
+      "tx_bitrate": {
+       "bitrate": 7800,
+       "bitrate32": 7800,
+       "short_gi": true,
+       "vht_mcs": 8,
+       "vht_nss": 2,
+       "width_80": true
+      },
+      "tx_bytes": 1422475,
+      "tx_bytes64": 1422475,
+      "tx_duration": 683361,
+      "tx_failed": 1325,
+      "tx_packets": 7615,
+      "tx_retries": 1325
+     }
+    }
+   ],
+   "name": "stations",
+   "t": 2280.491921922
+  },
+  {
+   "arg": "phy1-ap1",
+   "data": {
+    "clients": {
+     "02:00:00:00:00:05": {
+      "aid": 1,
+      "airtime": {
+       "rx": 580214,
+       "tx": 683361
+      },
+      "assoc": true,
+      "auth": true,
+      "authorized": true,
+      "bytes": {
+       "rx": 1200193,
+       "tx": 1422475
+      },
+      "capabilities": {
+       "vht": {
+        "mcs_map": {
+         "rx": {
+          "1ss": 9,
+          "2ss": 9,
+          "3ss": -1,
+          "4ss": -1,
+          "5ss": -1,
+          "6ss": -1,
+          "7ss": -1,
+          "8ss": -1
+         },
+         "tx": {
+          "1ss": 9,
+          "2ss": 9,
+          "3ss": -1,
+          "4ss": -1,
+          "5ss": -1,
+          "6ss": -1,
+          "7ss": -1,
+          "8ss": -1
+         }
+        },
+        "mu_beamformee": false,
+        "su_beamformee": true
+       }
+      },
+      "extended_capabilities": [
+       4,
+       0,
+       202,
+       2,
+       1,
+       64,
+       0,
+       192,
+       1,
+       33
+      ],
+      "he": false,
+      "ht": true,
+      "mbo": false,
+      "mfp": false,
+      "packets": {
+       "rx": 10872,
+       "tx": 7615
+      },
+      "preauth": false,
+      "rate": {
+       "rx": 19500000,
+       "tx": 78000000
+      },
+      "rrm": [
+       112,
+       0,
+       0,
+       0,
+       0
+      ],
+      "signal": -61,
+      "signature": "wifi4|probe:0,1,45,127,191,221(0050f2,4),221(506f9a,9),114,221(506f9a,22),htcap:11ef,htagg:17,htmcs:0000ffff,vhtcap:038071b0,vhtrxmcs:0000fffa,vhttxmcs:2000fffa,extcap:0400ca02014040c0012120,wps:_|assoc:0,1,33,48,45,127,191,70,59,221(0050f2,2),htcap:11ef,htagg:17,htmcs:0000ffff,vhtcap:038031b0,vhtrxmcs:0000fffa,vhttxmcs:2000fffa,txpow:1600,extcap:0400ca02014000c00121",
+      "vht": true,
+      "wds": false,
+      "wmm": true,
+      "wps": false
+     }
+    },
+    "freq": 5180
+   },
+   "name": "hostapd-clients",
+   "t": 2280.494903519
+  },
+  {
+   "arg": "phy1-ap0",
+   "data": [],
+   "name": "stations",
+   "t": 2280.495929823
+  },
+  {
+   "arg": "phy0-ap3",
+   "data": [],
+   "name": "stations",
+   "t": 2280.496743419
+  },
+  {
+   "arg": "phy0-ap3",
+   "data": [
+    {
+     "dev": "phy0-ap3",
+     "survey_info": {
+      "busy": 1429826,
+      "frequency": 2412,
+      "in_use": true,
+      "noise": -91,
+      "time": 2233379,
+      "time_bss_rx": 26,
+      "time_rx": 1367123,
+      "time_tx": 39082
+     }
+    },
+    {
+     "dev": "phy0-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 2417,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy0-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 2422,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy0-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 2427,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy0-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 2432,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy0-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 2437,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy0-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 2442,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy0-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 2447,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy0-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 2452,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy0-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 2457,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy0-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 2462,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy0-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 2467,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy0-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 2472,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    },
+    {
+     "dev": "phy0-ap3",
+     "survey_info": {
+      "busy": 0,
+      "frequency": 2484,
+      "time": 0,
+      "time_bss_rx": 0,
+      "time_rx": 0,
+      "time_tx": 0
+     }
+    }
+   ],
+   "name": "survey",
+   "t": 2280.501987263
+  },
+  {
+   "arg": "phy0-ap2",
+   "data": [],
+   "name": "stations",
+   "t": 2280.502846923
+  },
+  {
+   "arg": "phy0-ap1",
+   "data": [],
+   "name": "stations",
+   "t": 2280.503670007
+  },
+  {
+   "arg": "phy0-ap0",
+   "data": [],
+   "name": "stations",
+   "t": 2280.50447473
+  },
+  {
+   "data": "Inter-|   Receive                                                |  Transmit\n face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed\n    lo:   31488     384    0    0    0     0          0         0    31488     384    0    0    0     0       0          0\n  eth0: 24121650   40397    0    0    0     0          0         0 19488529   25389    0    0    0     0       0          0\n   lan: 23960062   40397    0    0    0     0          0         0 19317289   25320    0    3    0     0       0          0\nbr-lan: 21492343   29621    0    0    0     0          0      1987 18078808   14635    0    0    0     0       0          0\nbr-lan.1: 20722965   27383    0    0    0     0          0      1314 18076570   14614    0    2    0     0       0          0\nbr-lan.30:       0       0    0    0    0     0          0         0      746       7    0    0    0     0       0          0\nbr-lan.20:  769378    2238    0    0    0     0          0       673      746       7    0    0    0     0       0          0\nphy0-ap0:       0       0    0    0    0     0          0         0      872       7    0    0    0     0       0          0\nphy0-ap1:       0       0    0    0    0     0          0         0  1001026    4898    0    0    0     0       0          0\nphy0-ap2:       0       0    0    0    0     0          0         0 39303628   39580    0    0    0     0       0          0\nphy0-ap3:       0       0    0    0    0     0          0         0 39270820   39419    0    0    0     0       0          0\nphy1-ap0:       0       0    0    0    0     0          0         0        0       0    0    0    0     0       0          0\nphy1-ap1: 1193421   10672    0    0    0     0          0         0  2427920   12552    0    0    0     0       0          0\nphy1-ap2:    2795      27    0    0    0     0          0         0 39239391   39393    0    0    0     0       0          0\nphy1-ap3:       0       0    0    0    0     0          0         0 39237458   39371    0    0    0     0       0          0\n",
+   "name": "netdev",
+   "t": 2280.505699892
+  },
+  {
+   "data": {
+    "hostapd.phy0-ap0": {
+     "bssid": "02:00:00:00:00:1d",
+     "freq": 2412,
+     "load": 65,
+     "max_assoc": 0,
+     "n_assoc": 0,
+     "noise": -90,
+     "roam_events": {
+      "source": 0,
+      "target": 0
+     },
+     "rrm_nr": [
+      "02:00:00:00:00:1d",
+      "ssid-1",
+      "02000000001def4900005101070603000100"
+     ],
+     "ssid": "ssid-1"
+    },
+    "hostapd.phy0-ap1": {
+     "bssid": "02:00:00:00:00:1e",
+     "freq": 2412,
+     "load": 65,
+     "max_assoc": 0,
+     "n_assoc": 0,
+     "noise": -91,
+     "roam_events": {
+      "source": 0,
+      "target": 0
+     },
+     "rrm_nr": [
+      "02:00:00:00:00:1e",
+      "ssid-2",
+      "02000000001eef4900005101070603000100"
+     ],
+     "ssid": "ssid-2"
+    },
+    "hostapd.phy0-ap2": {
+     "bssid": "02:00:00:00:00:1f",
+     "freq": 2412,
+     "load": 65,
+     "max_assoc": 0,
+     "n_assoc": 0,
+     "noise": -91,
+     "roam_events": {
+      "source": 0,
+      "target": 0
+     },
+     "rrm_nr": [
+      "02:00:00:00:00:1f",
+      "ssid-3",
+      "02000000001fef4900005101070603000100"
+     ],
+     "ssid": "ssid-3"
+    },
+    "hostapd.phy0-ap3": {
+     "bssid": "02:00:00:00:00:20",
+     "freq": 2412,
+     "load": 65,
+     "max_assoc": 0,
+     "n_assoc": 0,
+     "noise": -91,
+     "roam_events": {
+      "source": 0,
+      "target": 0
+     },
+     "rrm_nr": [
+      "02:00:00:00:00:20",
+      "ssid-4",
+      "020000000020ef4900005101070603000100"
+     ],
+     "ssid": "ssid-4"
+    },
+    "hostapd.phy1-ap0": {
+     "bssid": "02:00:00:00:00:21",
+     "freq": 5180,
+     "load": 22,
+     "max_assoc": 0,
+     "n_assoc": 0,
+     "noise": -92,
+     "roam_events": {
+      "source": 0,
+      "target": 0
+     },
+     "rrm_nr": [
+      "02:00:00:00:00:21",
+      "ssid-1",
+      "020000000021ef5900008024090603022a00"
+     ],
+     "ssid": "ssid-1"
+    },
+    "hostapd.phy1-ap1": {
+     "bssid": "02:00:00:00:00:22",
+     "freq": 5180,
+     "load": 22,
+     "max_assoc": 0,
+     "n_assoc": 1,
+     "noise": -92,
+     "roam_events": {
+      "source": 0,
+      "target": 0
+     },
+     "rrm_nr": [
+      "02:00:00:00:00:22",
+      "ssid-2",
+      "020000000022ef5900008024090603022a00"
+     ],
+     "ssid": "ssid-2"
+    },
+    "hostapd.phy1-ap2": {
+     "bssid": "02:00:00:00:00:23",
+     "freq": 5180,
+     "load": 22,
+     "max_assoc": 0,
+     "n_assoc": 0,
+     "noise": -92,
+     "roam_events": {
+      "source": 0,
+      "target": 0
+     },
+     "rrm_nr": [
+      "02:00:00:00:00:23",
+      "ssid-3",
+      "020000000023ef5900008024090603022a00"
+     ],
+     "ssid": "ssid-3"
+    },
+    "hostapd.phy1-ap3": {
+     "bssid": "02:00:00:00:00:24",
+     "freq": 5180,
+     "load": 22,
+     "max_assoc": 0,
+     "n_assoc": 0,
+     "noise": -92,
+     "roam_events": {
+      "source": 0,
+      "target": 0
+     },
+     "rrm_nr": [
+      "02:00:00:00:00:24",
+      "ssid-4",
+      "020000000024ef5900008024090603022a00"
+     ],
+     "ssid": "ssid-4"
+    }
+   },
+   "name": "usteer-local",
+   "t": 2280.507752407
+  },
+  {
+   "data": {
+    "10.99.0.15#hostapd.phy0-ap0": {
+     "bssid": "02:00:00:00:00:14",
+     "freq": 2412,
+     "load": 59,
+     "max_assoc": 0,
+     "n_assoc": 0,
+     "noise": -88,
+     "roam_events": {
+      "source": 0,
+      "target": 0
+     },
+     "rrm_nr": [
+      "02:00:00:00:00:14",
+      "ssid-1",
+      "020000000014ef4900005101070603000100"
+     ],
+     "ssid": "ssid-1"
+    },
+    "10.99.0.15#hostapd.phy0-ap1": {
+     "bssid": "02:00:00:00:00:13",
+     "freq": 2412,
+     "load": 59,
+     "max_assoc": 0,
+     "n_assoc": 0,
+     "noise": -87,
+     "roam_events": {
+      "source": 1,
+      "target": 0
+     },
+     "rrm_nr": [
+      "02:00:00:00:00:13",
+      "ssid-2",
+      "020000000013ef4900005101070603000100"
+     ],
+     "ssid": "ssid-2"
+    },
+    "10.99.0.15#hostapd.phy0-ap2": {
+     "bssid": "02:00:00:00:00:12",
+     "freq": 2412,
+     "load": 59,
+     "max_assoc": 0,
+     "n_assoc": 6,
+     "noise": -86,
+     "roam_events": {
+      "source": 0,
+      "target": 19
+     },
+     "rrm_nr": [
+      "02:00:00:00:00:12",
+      "ssid-3",
+      "020000000012ef4900005101070603000100"
+     ],
+     "ssid": "ssid-3"
+    },
+    "10.99.0.15#hostapd.phy0-ap3": {
+     "bssid": "02:00:00:00:00:11",
+     "freq": 2412,
+     "load": 59,
+     "max_assoc": 0,
+     "n_assoc": 3,
+     "noise": -87,
+     "roam_events": {
+      "source": 0,
+      "target": 0
+     },
+     "rrm_nr": [
+      "02:00:00:00:00:11",
+      "ssid-4",
+      "020000000011ef4900005101070603000100"
+     ],
+     "ssid": "ssid-4"
+    },
+    "10.99.0.15#hostapd.phy1-ap0": {
+     "bssid": "02:00:00:00:00:10",
+     "freq": 5180,
+     "load": 28,
+     "max_assoc": 0,
+     "n_assoc": 0,
+     "noise": -92,
+     "roam_events": {
+      "source": 0,
+      "target": 0
+     },
+     "rrm_nr": [
+      "02:00:00:00:00:10",
+      "ssid-1",
+      "020000000010ef5900008024090603022a00"
+     ],
+     "ssid": "ssid-1"
+    },
+    "10.99.0.15#hostapd.phy1-ap1": {
+     "bssid": "02:00:00:00:00:0f",
+     "freq": 5180,
+     "load": 28,
+     "max_assoc": 0,
+     "n_assoc": 0,
+     "noise": -91,
+     "roam_events": {
+      "source": 0,
+      "target": 0
+     },
+     "rrm_nr": [
+      "02:00:00:00:00:0f",
+      "ssid-2",
+      "02000000000fef5900008024090603022a00"
+     ],
+     "ssid": "ssid-2"
+    },
+    "10.99.0.15#hostapd.phy1-ap2": {
+     "bssid": "02:00:00:00:00:0e",
+     "freq": 5180,
+     "load": 28,
+     "max_assoc": 0,
+     "n_assoc": 7,
+     "noise": -92,
+     "roam_events": {
+      "source": 1,
+      "target": 0
+     },
+     "rrm_nr": [
+      "02:00:00:00:00:0e",
+      "ssid-3",
+      "02000000000eef5900008024090603022a00"
+     ],
+     "ssid": "ssid-3"
+    },
+    "10.99.0.15#hostapd.phy1-ap3": {
+     "bssid": "02:00:00:00:00:0d",
+     "freq": 5180,
+     "load": 28,
+     "max_assoc": 0,
+     "n_assoc": 2,
+     "noise": -92,
+     "roam_events": {
+      "source": 0,
+      "target": 0
+     },
+     "rrm_nr": [
+      "02:00:00:00:00:0d",
+      "ssid-4",
+      "02000000000def5900008024090603022a00"
+     ],
+     "ssid": "ssid-4"
+    }
+   },
+   "name": "usteer-remote",
+   "t": 2280.509661491
+  },
+  {
+   "data": "IP address       HW type     Flags       HW address            Mask     Device\n10.99.0.14      0x1         0x2         02:00:00:00:00:25     *        br-lan.1\n10.99.0.8      0x1         0x2         02:00:00:00:00:08     *        br-lan.1\n",
+   "name": "arp",
+   "t": 2280.510477256
+  },
+  {
+   "data": "02:00:00:00:00:05\t10.99.0.5\t1778757755\t1778714555\thost-5\n",
+   "name": "snoop",
+   "t": 2280.5108586
+  },
+  {
+   "data": null,
+   "name": "leases",
+   "t": 2280.511140566
+  }
+ ]
+}

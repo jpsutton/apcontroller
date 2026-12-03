@@ -27,6 +27,8 @@ from apctl.firmware_service import (
     load_manifest,
 )
 from apctl.models import RootConfig
+from apctl.ntp_service import ChronyManager
+from apctl.stream_service import StreamManager
 from apctl.poll_service import poll_all
 from apctl.scripts_service import list_scripts
 from apctl.settings import Settings, cors_list
@@ -59,6 +61,8 @@ def _ssh_cfg(settings: Settings) -> SshConfig:
     return SshConfig(
         strict=settings.ssh_strict,
         known_hosts=settings.resolved_state_dir() / "known_hosts",
+        # Shared connections: commands to an AP reuse its status stream.
+        control_dir=settings.resolved_state_dir() / "ssh",
     )
 
 
@@ -160,7 +164,22 @@ async def api_put_config(request: Request, body: RootConfig) -> dict:
     store = get_store(request)
     _preserve_secrets(body, store.load())
     store.save(body)
+    ntp: ChronyManager | None = getattr(request.app.state, "ntp", None)
+    if ntp is not None:
+        await ntp.apply(body.ntp, body.hosts)
+    streams: StreamManager | None = getattr(request.app.state, "streams", None)
+    if streams is not None:
+        streams.reconcile(body)
     return {"ok": True}
+
+
+@router.get("/ntp")
+async def api_ntp(request: Request) -> dict:
+    """The controller's NTP relay: mode, chronyd state and sync, and what APs are told."""
+    ntp: ChronyManager | None = getattr(request.app.state, "ntp", None)
+    if ntp is None:
+        return {"mode": None, "available": False, "running": False}
+    return await ntp.status()
 
 
 @router.get("/additional-script", response_class=PlainTextResponse)
@@ -401,29 +420,20 @@ async def api_import_uci(request: Request, body: UciImportBody) -> dict:
 
 
 async def _scheduler(app: FastAPI) -> None:
-    await asyncio.sleep(5)
+    """Keep one status stream per enabled AP, in line with the config.
+
+    Workers reconnect on their own; this loop only picks up config changes
+    made outside the API (and recovers from errors).
+    """
+    await asyncio.sleep(2)
+    manager: StreamManager = app.state.streams
     while True:
         try:
-            settings: Settings = app.state.settings
-            store: ConfigStore = app.state.store
-            cfg = store.load()
-            interval_sec = max(60, int(cfg.global_.interval) * 60)
-            now = time.monotonic()
-            last = float(getattr(app.state, "last_poll", 0.0))
-            lock: asyncio.Lock = app.state.poll_lock
-            if now - last >= interval_sec and not lock.locked():
-                async with lock:
-                    await poll_all(
-                        cfg,
-                        bundle_path=settings.bundle_path,
-                        state_dir=_state_dir(settings),
-                        ssh_cfg=_ssh_cfg(settings),
-                    )
-                    app.state.last_poll = time.monotonic()
+            manager.reconcile(app.state.store.load())
         except asyncio.CancelledError:
             break
         except Exception:
-            log.exception("poll scheduler error")
+            log.exception("stream scheduler error")
         await asyncio.sleep(15)
 
 
@@ -432,11 +442,23 @@ async def lifespan(app: FastAPI):
     app.state.last_poll = 0.0
     app.state.poll_lock = asyncio.Lock()
     app.state.deploy_lock = asyncio.Lock()
+    settings: Settings = app.state.settings
+    app.state.streams = StreamManager(
+        bundle_path=settings.bundle_path, state_dir=_state_dir(settings), ssh_cfg=_ssh_cfg(settings)
+    )
     app.state.poll_task = asyncio.create_task(_scheduler(app))
+    app.state.ntp = ChronyManager(_state_dir(settings))
+    try:
+        cfg = app.state.store.load()
+        await app.state.ntp.apply(cfg.ntp, cfg.hosts)
+    except Exception:
+        log.exception("starting the NTP relay failed")
     yield
     app.state.poll_task.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await app.state.poll_task
+    await app.state.streams.stop_all()
+    await app.state.ntp.stop()
 
 
 async def _limit_body_size(request: Request, call_next):

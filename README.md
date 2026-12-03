@@ -1,29 +1,31 @@
 # AP Controller
 
-A standalone management host for OpenWrt access points: a FastAPI service plus a React SPA, packaged as a normal Linux app or OCI container. Access points keep running the stock `apcontroller-agent` scripts (shipped under `share/apcontroller/`); only the controller itself leaves LuCI.
+A controller for OpenWrt access points: a FastAPI service and a React web UI, packaged as a normal Linux app or an OCI container. It manages APs over SSH: it polls their status and clients, deploys Wi‑Fi and VLAN configuration to groups of APs, and can flash them with a stripped-down OpenWrt image built for the job.
 
 ## Credits
 
-This project is a standalone extraction of **[apcontroller](https://github.com/obsy/apcontroller)** by **Cezary Jackiewicz** (`cezary@eko.one.pl`). The original work is an OpenWrt/LuCI application for monitoring access points and deploying Wi‑Fi configuration without installing extra packages on the APs.
+AP Controller began as a standalone port of **[apcontroller](https://github.com/obsy/apcontroller)** by **Cezary Jackiewicz** (`cezary@eko.one.pl`), an OpenWrt/LuCI application for monitoring access points and deploying Wi‑Fi configuration without installing extra packages on them.
 
-Almost everything useful here comes from that project:
+It has since grown well beyond a port: its own web UI and API, band steering, client names and addresses from DHCP snooping, a single-process status collector, VLAN provisioning with automatic rollback, and its own AP firmware image. Its foundations still come from Cezary's project, and we are grateful for them:
 
-- The on-AP agent scripts (`apcontroller-agent`, `apcontroller-agent-setconfig`, and the default device scripts)
-- The polling, deploy, and grouping model
-- The UCI configuration schema this app still imports
+- the model of managing APs over plain SSH, and of grouping APs and Wi‑Fi definitions for deploys;
+- the on-AP scripts `apcontroller-agent-setconfig` (extended here) and the default device scripts;
+- `apcontroller-agent`, still used for APs that cannot run the new collector;
+- the UCI configuration schema this app can import.
 
-If you want the controller to run **on** OpenWrt itself, use Cezary’s original packages (`apcontroller` and `luci-app-apcontroller`) from [obsy/apcontroller](https://github.com/obsy/apcontroller). This repository only rehosts the management plane as a normal Linux or container app.
+If you want a controller that runs **on** OpenWrt itself, use Cezary’s original packages (`apcontroller` and `luci-app-apcontroller`) from [obsy/apcontroller](https://github.com/obsy/apcontroller).
 
-This standalone port is released under the same **GNU GPLv3** license as the original.
+AP Controller is released under the same **GNU GPLv3** license as the original.
 
 ## Features
 
 - REST API under `/api/v1/*` (OpenAPI: [openapi.json](openapi.json), live `/docs` when the server runs).
 - JSON config file (no UCI on the controller): hosts, Wi‑Fi definitions, AP groups, global interval/path/columns, additional shell script text.
-- Scheduled polling (same SSH/`apcontroller-agent` flow as the original `/usr/bin/apcontroller`).
+- Scheduled polling over SSH with a single-process status collector; see [Status collection](#status-collection).
 - Deploy to groups (same JSON + `apcontroller-agent-setconfig` flow as `apcontroller-sendconfig`).
 - Per-device ping, activity log, and script execution.
 - Optional per-SSID band steering (usteer + 802.11k/v); see [Band steering](#band-steering).
+- Time for the APs from the controller (an NTP relay by default), so APs need no internet route; see [Time (NTP)](#time-ntp).
 - Client IP addresses and host names from DHCP snooping on the APs, and the
   vendor from each client's MAC address; see [Client names and addresses](#client-names-and-addresses).
 - Stripped-down OpenWrt image for managed APs, built in CI, with sysupgrade from the UI. **Built for the author's particular AP hardware only**; see [Controller firmware image](#controller-firmware-image).
@@ -126,6 +128,7 @@ deployment:
 ```bash
 docker run -d --name apcontroller \
   -p 8080:8080 \
+  -p 123:123/udp \
   -v apctrl-data:/data \
   -e APCTRL_API_KEY="$(openssl rand -hex 32)" \
   ghcr.io/jpsutton/apcontroller:latest
@@ -314,6 +317,64 @@ OpenWrt. For a unit on TP-Link stock firmware, install the release's
 Because the image has no `dnsmasq`, `odhcpd` or `firewall4`, the per-host
 **dumb AP** setting has no effect on it: the AP is always a pure bridge.
 
+## Status collection
+
+The controller keeps **one SSH session open per AP**. It uploads the
+collector (and the NTP setup script) to `/tmp` on the AP, then runs
+`ucode /tmp/apctl-collect.uc stream N`, which sends a snapshot every N seconds
+(**Settings → Status updates**, default 30) as one JSON document per line:
+
+- **Liveness:** an AP counts as unreachable as soon as its session breaks, or
+  when no snapshot arrives for 3 × N + 30 seconds. `ServerAliveInterval`
+  notices a vanished AP (power cut, cable) within about 45 seconds even
+  between snapshots.
+- **Reconnects:** 2 seconds after a clean end (the collector restarts itself
+  daily to pick up a new version), otherwise with backoff from 5 seconds to 5
+  minutes.
+- **Shared connection:** the session is an OpenSSH shared connection
+  (`ControlMaster`, socket in `<state dir>/ssh/`). Deploys, firmware flashes,
+  scripts and NTP changes run over it in milliseconds instead of logging in
+  again (about 0.3 s per login on an EAP613). Only the stream may open a shared
+  connection; other commands connect on their own when there is none. Unix
+  socket paths are short, so sharing is off when the state directory path is
+  longer than 48 characters (it is `/data` in the container).
+- **On the AP:** the collector ends at once when the session closes (its next
+  write fails), and on `SIGHUP` or `SIGTERM`.
+- **Poll now** (`POST /api/v1/poll`) still runs an immediate one-off
+  collection on every AP.
+
+APs that cannot stream are polled instead, every **Poll interval** minutes for
+the legacy agent. Each poll runs the first of these that works:
+
+1. `share/apcontroller/apctl-collect.uc`, a `ucode` script (OpenWrt's own
+   scripting language, already on every current image for its Wi-Fi scripts).
+   In one process it dumps the raw `nl80211` interface, station and channel
+   survey data, the `ubus` replies of `system`, `network.wireless`,
+   `hostapd.*` (client capabilities) and `usteer`, and a few files (ARP
+   table, DHCP snooping table, leases, interface counters) as one JSON
+   document. It does no per-client work on the AP and strips credentials (SSID
+   keys) before output. On the author's EAP613s it takes about 160 ms with 18
+   clients, against about 2 s for the shell agent.
+2. `apcontroller-agent`, the original shell agent, for APs without `ucode` or
+   its `nl80211`/`ubus`/`fs` modules.
+
+The controller parses the raw document (`backend/apctl/collect.py`). Every
+section carries the AP's monotonic time and the document pairs it with the AP's
+wall clock, so all AP times are converted with that AP's own clock and the
+moment the output arrived: APs without NTP can be hours apart. For each client
+this gives `inactive` (ms since the AP last heard it) and `last_seen`
+(controller time).
+
+After a client roams or is steered, the AP or band it left keeps listing it
+until its inactivity timer runs out (5 minutes by default). The status page
+therefore shows each client MAC once, from the AP and band with the most recent
+`last_seen`.
+
+The last raw document per AP is kept next to the status cache
+(`<ip>-<id>.raw.json`, mode 0600) for diagnostics.
+`backend/tests/fixtures/anonymize.py` turns such documents into test fixtures
+(consistent fake MACs, addresses, SSIDs and host names, no credentials).
+
 ## Client names and addresses
 
 The Clients page shows each wireless client's IP address, host name and vendor.
@@ -338,15 +399,14 @@ wireless clients and the network's DHCP server:
   host name the client sends (DHCP option 12, or 81). Names are reduced to
   letters, digits, `.`, `_` and `-`.
 
-The agent reports the table with every poll, and the controller merges the
-tables of all APs (newest observation wins, per field). A client that roams to
+Every poll reports the table, and the controller merges the tables of all APs
+(newest observation wins, per field). A client that roams to
 another AP without a new DHCP exchange keeps its name and address.
 
 A client that was already connected when the daemon started appears at its
 next DHCP exchange: a reconnect, or a lease renewal at half the lease time.
-Clients with static addresses never use DHCP and are not found this way. On
-stock OpenWrt the agent falls back to the AP's own leases and LuCI host hints,
-which in a dumb-AP setup know almost nothing.
+Clients with static addresses never use DHCP and are not found this way; the
+AP's ARP table fills in those that talk to the AP itself.
 
 The daemon's source and tests are in `firmware/packages/apctl-dhcpsnoop/`:
 `make -C firmware/packages/apctl-dhcpsnoop/test check` runs the parser unit
@@ -363,6 +423,57 @@ from Wireshark's weekly export of the registry. Builds never download it.
 
 The Vendor column is on by default. Configs saved before it existed show it
 once; hide it under **Settings**.
+
+## Time (NTP)
+
+APs often have no route to the internet, so they cannot reach public time
+servers, and their clocks drift (the author's two APs were 8 hours apart).
+The controller fixes that without assuming anything about its host: **Settings
+→ Time** offers four modes.
+
+- **Relay** (default): the controller runs `chronyd` (included in the
+  container image), which syncs to the upstream servers (`pool.ntp.org` by
+  default) and serves that time to the APs. It runs with `-x`, so it never
+  touches the host's clock and needs no privileges; it does not matter whether
+  the host itself is synchronised. Until it has synchronised it answers as
+  unsynchronised, and APs ignore it.
+- **Controller clock**: serves the host's clock at stratum 10, with no
+  upstream, for sites without internet whose host has its own time source.
+- **External servers**: APs use servers you list (e.g. the LAN router); the
+  controller serves nothing.
+- **Off**: APs are left alone. An AP the controller configured before goes
+  back to OpenWrt's default servers once.
+
+`chronyd` answers only the configured APs (their IP addresses) plus any extra
+networks you list, rate-limits clients, and has no network command port. NTP
+replies are never larger than requests.
+
+**Reaching it.** The container listens on UDP 123; `docker-compose.yml`
+publishes `123:123/udp`, and the host firewall must let UDP 123 in from the APs.
+If the host's port 123 is taken, publish another host port (for example
+`1123:123/udp`) and set **Port the APs use** to it; the listen port inside the
+container is configurable too. APs are told the controller address they see as
+their SSH client, which with Docker's port publishing is the host's address;
+set **Address the APs use** when that is wrong (e.g. behind NAT, where you may
+also need to add the NAT network under **Also answer these networks**).
+
+**On the APs.** After a successful poll, the controller runs
+`share/apcontroller/apctl-ntp-setup` on the AP when the plan changed, after the
+AP was unreachable, and hourly; after a failed attempt it retries every 10
+minutes. The script:
+
+1. queries the new server once without setting the clock, and changes nothing
+   unless it answers with a synchronised time;
+2. for port 123, sets `system.ntp.server` and restarts OpenWrt's `sysntpd`;
+3. for any other port, disables `sysntpd` and runs busybox `ntpd` from its own
+   service (`/etc/init.d/apctl-ntp`), because `sysntpd` rejects `host:port`
+   entries and would then not start at all;
+4. reports `changed`, `unchanged` or `unreachable`, which the device panel shows
+   under **Time sync**, next to the AP's current **Clock** offset from the
+   controller.
+
+`GET /api/v1/ntp` returns the relay's state: whether it runs, synchronisation,
+stratum, offset and sources, and the last lines of its log.
 
 ## Migrating from UCI (`uci export apcontroller`)
 
@@ -391,7 +502,7 @@ cd backend && pipenv run python -m apctl.uci_import < uci-export.txt > ../data/c
 
 ## systemd
 
-See [deploy/apcontroller-standalone.service](deploy/apcontroller-standalone.service). Adjust `User`, paths, and use `pipenv run uvicorn` from the checked-out `backend` tree, or install into a venv and point `ExecStart` at that `uvicorn`.
+See [deploy/apcontroller-standalone.service](deploy/apcontroller-standalone.service). For the NTP relay, install `chrony` (only `chronyd` and `chronyc` are used; disable its own service) and let the unit bind the listen port (Settings → Time). Adjust `User`, paths, and use `pipenv run uvicorn` from the checked-out `backend` tree, or install into a venv and point `ExecStart` at that `uvicorn`.
 
 ## Environment variables
 

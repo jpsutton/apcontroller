@@ -1,9 +1,96 @@
-import { useEffect, useState } from "react";
-import { apiGetText } from "../api";
+import { useCallback, useEffect, useState } from "react";
+import { apiGet, apiGetText } from "../api";
 import { CLIENT_COLUMNS, DEVICE_COLUMNS } from "../columns";
 import { useData } from "../data";
-import type { GlobalSection } from "../types";
+import type { GlobalSection, NtpMode, NtpSettings, NtpStatus } from "../types";
 import { errMsg, Icon, ToggleChip, useUi } from "../ui";
+
+const NTP_DEFAULTS: NtpSettings = {
+  mode: "relay",
+  upstream: ["pool.ntp.org"],
+  listen_port: 123,
+  advertise_host: "",
+  advertise_port: 0,
+  servers: [],
+  allow: [],
+};
+
+const NTP_MODES: { value: NtpMode; label: string; help: string }[] = [
+  {
+    value: "relay",
+    label: "Relay (default)",
+    help: "The controller syncs to the upstream servers and serves that time to the APs, which need no internet route. The controller never changes its host's clock.",
+  },
+  {
+    value: "local",
+    label: "Controller clock",
+    help: "The controller serves its own clock, with no upstream, at stratum 10. For sites without internet whose controller host has its own time source.",
+  },
+  { value: "external", label: "External servers", help: "APs use the NTP servers below; the controller serves nothing." },
+  {
+    value: "off",
+    label: "Off",
+    help: "APs are left alone. An AP this controller configured before is returned to OpenWrt's default servers once.",
+  },
+];
+
+// "a, b c" -> ["a", "b", "c"]
+const splitList = (v: string) => v.split(/[\s,]+/).filter(Boolean);
+
+function TimeStatus({ ntp }: { ntp: NtpSettings }) {
+  const [st, setSt] = useState<NtpStatus | null>(null);
+  const [err, setErr] = useState("");
+  const load = useCallback(() => {
+    apiGet<NtpStatus>("/api/v1/ntp")
+      .then((r) => {
+        setSt(r);
+        setErr("");
+      })
+      .catch((e: Error) => setErr(e.message));
+  }, []);
+  useEffect(() => {
+    load();
+    const t = window.setInterval(load, 15000);
+    return () => window.clearInterval(t);
+  }, [load]);
+
+  if (err) return <p className="err">{err}</p>;
+  if (!st) return <p className="muted">Checking…</p>;
+  if (ntp.mode !== "relay" && ntp.mode !== "local") return null;
+  if (!st.available)
+    return <p className="err">chronyd is not installed on the controller host, so it cannot serve time. The container image includes it.</p>;
+  const t = st.tracking;
+  const synced = !!t?.synchronised;
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <div className="row" style={{ gap: 8 }}>
+        <span className={`chip ${st.running && synced ? "chip-online" : "chip-offline"}`}>
+          {!st.running ? "Not running" : synced ? "Serving time" : "Not synchronised yet"}
+        </span>
+        {st.running && t && synced && (
+          <span className="muted" style={{ fontSize: "0.8125rem" }}>
+            stratum {t.stratum} via <span className="mono">{t.reference}</span>
+            {t.offset != null && <> · offset {(t.offset * 1000).toFixed(1)} ms</>}
+          </span>
+        )}
+        <button type="button" className="btn btn-sm" onClick={load}>
+          <Icon name="refresh" size={14} />
+          Refresh
+        </button>
+      </div>
+      {st.ap_servers && st.ap_servers.length > 0 && (
+        <span className="hint">
+          APs are pointed at <span className="mono">{st.ap_servers.join(" ").replace("AUTO", "<controller as seen by the AP>")}</span>
+        </span>
+      )}
+      {(!st.running || !synced) && st.log && st.log.length > 0 && (
+        <pre className="code" style={{ maxHeight: 140, overflow: "auto", fontSize: "0.75rem" }}>
+          {st.log.join("\n")}
+        </pre>
+      )}
+    </div>
+  );
+}
 
 // The Devices table always shows the device name, status and client count.
 const ALWAYS_SHOWN = new Set(["name", "model", "enabled"]);
@@ -13,14 +100,21 @@ export default function SettingsPage() {
   const { toast } = useUi();
   const [g, setG] = useState<GlobalSection>(cfg.global);
   const [script, setScript] = useState(cfg.additional_script);
+  const savedNtp = cfg.ntp ?? NTP_DEFAULTS;
+  const [ntp, setNtp] = useState<NtpSettings>(savedNtp);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     setG(cfg.global);
     setScript(cfg.additional_script);
+    setNtp(cfg.ntp ?? NTP_DEFAULTS);
   }, [cfg]);
 
-  const dirty = JSON.stringify(g) !== JSON.stringify(cfg.global) || script !== cfg.additional_script;
+  const dirty =
+    JSON.stringify(g) !== JSON.stringify(cfg.global) ||
+    script !== cfg.additional_script ||
+    JSON.stringify(ntp) !== JSON.stringify(savedNtp);
+  const serves = ntp.mode === "relay" || ntp.mode === "local";
   const scriptGroups = cfg.groups.filter((x) => x.useadditionalscript).map((x) => x.name || x.id);
 
   useEffect(() => {
@@ -38,18 +132,35 @@ export default function SettingsPage() {
       <header className="page-head">
         <div>
           <h1>Settings</h1>
-          <p>Controller-wide options. Nothing here reaches the APs until a group deploys.</p>
+          <p>Controller-wide options. Time settings reach the APs at their next poll; nothing else here does until a group deploys.</p>
         </div>
       </header>
 
       <section className="card card-pad section-split" aria-labelledby="poll-h">
         <div>
-          <h2 id="poll-h">Polling</h2>
-          <p>How often the controller SSHes into each AP for status. An AP counts as unreachable as soon as a poll fails; its last known clients are then left out of the counts.</p>
+          <h2 id="poll-h">Status updates</h2>
+          <p>
+            The controller keeps one SSH session open to each AP, and the AP sends its status over it at this interval. An AP counts
+            as unreachable as soon as its session breaks or an update is overdue; its last known clients are then left out of the
+            counts. APs that cannot stream (no <span className="mono">ucode</span>) are polled instead.
+          </p>
         </div>
         <div className="field-row">
           <label className="field">
-            Interval
+            Update interval
+            <span className="affix">
+              <input
+                type="number"
+                min={5}
+                max={3600}
+                value={g.stream_interval ?? 30}
+                onChange={(e) => setG({ ...g, stream_interval: Math.max(5, Number(e.target.value) || 30) })}
+              />
+              <span className="affix-text">seconds</span>
+            </span>
+          </label>
+          <label className="field">
+            Poll interval (APs that cannot stream)
             <span className="affix">
               <input
                 type="number"
@@ -68,6 +179,113 @@ export default function SettingsPage() {
               Kept for config compatibility only. The server writes under <span className="mono">APCTRL_STATE_DIR</span>.
             </span>
           </label>
+        </div>
+      </section>
+
+      <section className="card card-pad section-split" aria-labelledby="time-h">
+        <div>
+          <h2 id="time-h">Time (NTP)</h2>
+          <p>
+            Where the APs get their time. Before switching an AP, the controller has it query the new server once without setting its
+            clock, and leaves the AP alone when that server does not answer with a synchronised time.
+          </p>
+        </div>
+        <div className="stack" style={{ gap: 14 }}>
+          <fieldset className="field">
+            <legend>Mode</legend>
+            <div className="stack" style={{ gap: 6 }}>
+              {NTP_MODES.map((m) => (
+                <label key={m.value} className="row" style={{ gap: 8, alignItems: "flex-start" }}>
+                  <input
+                    type="radio"
+                    name="ntp-mode"
+                    checked={ntp.mode === m.value}
+                    onChange={() => setNtp({ ...ntp, mode: m.value })}
+                  />
+                  <span>
+                    {m.label}
+                    <span className="hint" style={{ display: "block" }}>
+                      {m.help}
+                    </span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {ntp.mode === "relay" && (
+            <label className="field">
+              Upstream servers
+              <input
+                type="text"
+                className="mono"
+                value={ntp.upstream.join(" ")}
+                onChange={(e) => setNtp({ ...ntp, upstream: splitList(e.target.value) })}
+              />
+              <span className="hint">Host names or addresses, space-separated. Pool names give several servers each.</span>
+            </label>
+          )}
+          {serves && (
+            <>
+              <div className="field-row">
+                <label className="field">
+                  Listen port
+                  <input
+                    type="number"
+                    min={1}
+                    max={65535}
+                    value={ntp.listen_port}
+                    onChange={(e) => setNtp({ ...ntp, listen_port: Number(e.target.value) || 123 })}
+                  />
+                  <span className="hint">UDP port the controller listens on. In Docker, publish it (default 123/udp).</span>
+                </label>
+                <label className="field">
+                  Port the APs use
+                  <input
+                    type="number"
+                    min={0}
+                    max={65535}
+                    value={ntp.advertise_port}
+                    onChange={(e) => setNtp({ ...ntp, advertise_port: Number(e.target.value) || 0 })}
+                  />
+                  <span className="hint">0 = the listen port. Set it when the published host port differs.</span>
+                </label>
+              </div>
+              <label className="field">
+                Address the APs use
+                <input
+                  type="text"
+                  className="mono"
+                  placeholder="automatic: the address each AP sees the controller connect from"
+                  value={ntp.advertise_host}
+                  onChange={(e) => setNtp({ ...ntp, advertise_host: e.target.value.trim() })}
+                />
+              </label>
+              <label className="field">
+                Also answer these networks
+                <input
+                  type="text"
+                  className="mono"
+                  placeholder="e.g. 192.168.0.0/23"
+                  value={ntp.allow.join(" ")}
+                  onChange={(e) => setNtp({ ...ntp, allow: splitList(e.target.value) })}
+                />
+                <span className="hint">The configured APs are always allowed. Add networks if APs reach the controller through NAT.</span>
+              </label>
+              <TimeStatus ntp={savedNtp} />
+            </>
+          )}
+          {ntp.mode === "external" && (
+            <label className="field">
+              NTP servers
+              <input
+                type="text"
+                className="mono"
+                value={ntp.servers.join(" ")}
+                onChange={(e) => setNtp({ ...ntp, servers: splitList(e.target.value) })}
+              />
+              <span className="hint">host or host:port, space-separated.</span>
+            </label>
+          )}
         </div>
       </section>
 
@@ -152,6 +370,7 @@ export default function SettingsPage() {
           onClick={() => {
             setG(cfg.global);
             setScript(cfg.additional_script);
+            setNtp(savedNtp);
           }}
         >
           Discard
@@ -162,7 +381,7 @@ export default function SettingsPage() {
           disabled={!dirty || busy}
           onClick={async () => {
             setBusy(true);
-            await save({ ...cfg, global: g, additional_script: script }, "Settings saved");
+            await save({ ...cfg, global: g, additional_script: script, ntp }, "Settings saved");
             setBusy(false);
           }}
         >

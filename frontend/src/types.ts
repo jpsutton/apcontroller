@@ -1,5 +1,7 @@
 export interface GlobalSection {
   interval: number;
+  /** Seconds between status updates streamed by each AP. */
+  stream_interval?: number;
   path: string;
   column: string[];
   clientcolumn: string[];
@@ -53,6 +55,35 @@ export interface Group {
   useadditionalscript: boolean;
 }
 
+export type NtpMode = "relay" | "local" | "external" | "off";
+
+export interface NtpSettings {
+  mode: NtpMode;
+  upstream: string[];
+  listen_port: number;
+  advertise_host: string;
+  advertise_port: number;
+  servers: string[];
+  allow: string[];
+}
+
+export interface NtpStatus {
+  mode: NtpMode | null;
+  available: boolean;
+  running: boolean;
+  log?: string[];
+  listen_port?: number;
+  ap_servers?: string[];
+  tracking?: {
+    reference?: string;
+    stratum?: number;
+    offset?: number | null;
+    leap?: string;
+    synchronised?: boolean;
+  };
+  sources?: { state: string; name: string; stratum: number; reach: string }[];
+}
+
 export interface RootConfig {
   global: GlobalSection;
   hosts: Host[];
@@ -60,6 +91,7 @@ export interface RootConfig {
   vlans: Vlan[];
   groups: Group[];
   additional_script: string;
+  ntp?: NtpSettings;
 }
 
 export interface StatusHost {
@@ -75,6 +107,10 @@ export interface StatusHost {
   last_poll_ok?: boolean | null;
   last_poll_ago?: number;
   last_poll_error?: string;
+  /** AP clock minus controller clock, seconds (status collector only). */
+  clock_offset?: number;
+  /** Last time-sync change pushed to this AP. */
+  ntp?: { mode: string; result: string; detail: string; ago: number };
   hostname?: string;
   model?: string;
   load?: string;
@@ -101,6 +137,10 @@ export interface ClientRow {
   name: string;
   /** Vendor from the MAC's OUI, "Private (randomized MAC)", or "". */
   vendor?: string;
+  /** Status collector only: ms since the AP last heard from the client. */
+  inactive?: number;
+  /** Status collector only: that moment, as controller epoch seconds. */
+  last_seen?: number;
 }
 
 export interface ActivityPoint {
