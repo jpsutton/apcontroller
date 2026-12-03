@@ -101,6 +101,10 @@ export interface ClientRow {
   name: string;
   /** Vendor from the MAC's OUI, "Private (randomized MAC)", or "". */
   vendor?: string;
+  /** Status collector only: ms since the AP last heard from the client. */
+  inactive?: number;
+  /** Status collector only: that moment, as controller epoch seconds. */
+  last_seen?: number;
 }
 
 export interface ActivityPoint {

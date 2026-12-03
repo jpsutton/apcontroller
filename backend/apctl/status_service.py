@@ -12,6 +12,7 @@ from apctl.validation import confine_path, safe_int
 
 # Cap the number of client rows parsed from a single (untrusted) AP payload.
 MAX_CLIENTS_PER_BAND = 512
+BANDS = ("2g", "5g", "6g")
 
 
 def _strip_secrets(host_obj: dict[str, Any]) -> dict[str, Any]:
@@ -109,8 +110,7 @@ def build_host_payload(
                     if b:
                         ipaddr = ipaddr or b["ip"]
                         name = name or b["name"]
-                    clients.append(
-                        {
+                    row = {
                             "ssid": str(c.get("ssid", "")),
                             "mac": mac,
                             "vendor": oui.vendor(mac),
@@ -122,7 +122,12 @@ def build_host_payload(
                             "ipaddr": ipaddr,
                             "name": name,
                         }
-                    )
+                    # Collector (format 4) only: ms since the AP last heard the
+                    # client, and that moment on the controller's clock.
+                    if "last_seen" in c:
+                        row["inactive"] = safe_int(c.get("inactive", 0))
+                        row["last_seen"] = safe_int(c.get("last_seen", 0))
+                    clients.append(row)
                 payload[ck] = clients
 
     payload["lastcontact"] = lastcontact
@@ -131,14 +136,57 @@ def build_host_payload(
     return payload
 
 
+def dedup_clients(hosts: list[dict[str, Any]]) -> None:
+    """Keep one entry per client MAC across all APs and bands.
+
+    After a client roams or is steered, the AP it left keeps listing it until
+    its inactivity timer expires (hostapd's default is 5 minutes). The entry
+    with the most recent activity (``last_seen``, controller clock) wins.
+    Entries without ``last_seen`` (legacy agent) are never dropped and never
+    displace others.
+    """
+    best: dict[str, int] = {}
+    for h in hosts:
+        for band in BANDS:
+            for c in h.get(f"clientslist{band}", ()):
+                ls = c.get("last_seen")
+                if ls:
+                    key = c["mac"].lower()
+                    best[key] = max(best.get(key, ls), ls)
+    for h in hosts:
+        for band in BANDS:
+            ck = f"clientslist{band}"
+            if ck in h:
+                h[ck] = [
+                    c
+                    for c in h[ck]
+                    if not c.get("last_seen") or c["last_seen"] >= best.get(c["mac"].lower(), 0)
+                ]
+    # Exact ties (same second) could still leave two: keep the first.
+    seen: set[str] = set()
+    for h in hosts:
+        for band in BANDS:
+            ck = f"clientslist{band}"
+            if ck in h:
+                kept = []
+                for c in h[ck]:
+                    key = c["mac"].lower()
+                    if c.get("last_seen"):
+                        if key in seen:
+                            continue
+                        seen.add(key)
+                    kept.append(c)
+                h[ck] = kept
+
+
 def build_status(cfg: RootConfig, *, state_dir: Path, include_secrets: bool = False) -> dict[str, Any]:
     bindings = dhcp_bindings.load(state_dir, int(time.time()))
-    return {
-        "hosts": [
-            build_host_payload(h, state_dir=state_dir, include_secrets=include_secrets, bindings=bindings)
-            for h in cfg.hosts
-        ]
-    }
+    hosts = [
+        build_host_payload(h, state_dir=state_dir, include_secrets=include_secrets, bindings=bindings)
+        for h in cfg.hosts
+    ]
+    dedup_clients(hosts)
+    return {"hosts": hosts}
 
 
 def build_activity(host: Host, *, state_dir: Path) -> dict[str, Any]:
