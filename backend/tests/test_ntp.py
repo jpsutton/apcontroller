@@ -201,3 +201,12 @@ def test_collect_reports_clock_offset() -> None:
     }
     # AP wall clock at end of output = 1000.5; received at 1100.5 -> 100 s behind.
     assert collect.normalize(raw, 1100.5)["clock_offset"] == -100.0
+
+
+def test_clock_offset_never_negative_zero(tmp_path: Path) -> None:
+    import math
+
+    h = Host(id="ap1", ipaddr="10.0.0.1")
+    (tmp_path / "10.0.0.1-ap1").write_text(json.dumps({"format": 4, "clock_offset": -0.04}))
+    off = build_host_payload(h, state_dir=tmp_path, include_secrets=False)["clock_offset"]
+    assert off == 0.0 and math.copysign(1, off) == 1.0

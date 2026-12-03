@@ -3,7 +3,7 @@ import { apiGet, apiGetText } from "../api";
 import { CLIENT_COLUMNS, DEVICE_COLUMNS } from "../columns";
 import { useData } from "../data";
 import type { GlobalSection, NtpMode, NtpSettings, NtpStatus } from "../types";
-import { errMsg, Icon, ToggleChip, useUi } from "../ui";
+import { errMsg, Icon, Segmented, ToggleChip, useUi } from "../ui";
 
 const NTP_DEFAULTS: NtpSettings = {
   mode: "relay",
@@ -18,8 +18,8 @@ const NTP_DEFAULTS: NtpSettings = {
 const NTP_MODES: { value: NtpMode; label: string; help: string }[] = [
   {
     value: "relay",
-    label: "Relay (default)",
-    help: "The controller syncs to the upstream servers and serves that time to the APs, which need no internet route. The controller never changes its host's clock.",
+    label: "Relay",
+    help: "Default. The controller syncs to the upstream servers and serves that time to the APs, which need no internet route. It never changes its host's clock.",
   },
   {
     value: "local",
@@ -80,7 +80,8 @@ function TimeStatus({ ntp }: { ntp: NtpSettings }) {
       </div>
       {st.ap_servers && st.ap_servers.length > 0 && (
         <span className="hint">
-          APs are pointed at <span className="mono">{st.ap_servers.join(" ").replace("AUTO", "<controller as seen by the AP>")}</span>
+          APs are pointed at{" "}
+          {st.ap_servers.map((x) => (x.startsWith("AUTO") ? `the controller${x.slice(4)} (the address each AP connects from)` : x)).join(", ")}
         </span>
       )}
       {(!st.running || !synced) && st.log && st.log.length > 0 && (
@@ -132,7 +133,7 @@ export default function SettingsPage() {
       <header className="page-head">
         <div>
           <h1>Settings</h1>
-          <p>Controller-wide options. Time settings reach the APs at their next poll; nothing else here does until a group deploys.</p>
+          <p>Controller-wide options. Time settings reach the APs with their next status update; nothing else here does until a group deploys.</p>
         </div>
       </header>
 
@@ -145,40 +146,46 @@ export default function SettingsPage() {
             counts. APs that cannot stream (no <span className="mono">ucode</span>) are polled instead.
           </p>
         </div>
-        <div className="field-row">
-          <label className="field">
-            Update interval
-            <span className="affix">
-              <input
-                type="number"
-                min={5}
-                max={3600}
-                value={g.stream_interval ?? 30}
-                onChange={(e) => setG({ ...g, stream_interval: Math.max(5, Number(e.target.value) || 30) })}
-              />
-              <span className="affix-text">seconds</span>
-            </span>
-          </label>
-          <label className="field">
-            Poll interval (APs that cannot stream)
-            <span className="affix">
-              <input
-                type="number"
-                min={1}
-                max={9999}
-                value={g.interval}
-                onChange={(e) => setG({ ...g, interval: Number(e.target.value) || 1 })}
-              />
-              <span className="affix-text">minutes</span>
-            </span>
-          </label>
-          <label className="field">
-            Status cache directory
-            <input type="text" className="mono" value={g.path} readOnly />
-            <span className="hint">
-              Kept for config compatibility only. The server writes under <span className="mono">APCTRL_STATE_DIR</span>.
-            </span>
-          </label>
+        <div className="stack" style={{ gap: 12 }}>
+          <div className="field-row">
+            <label className="field">
+              Update interval
+              <span className="affix">
+                <input
+                  type="number"
+                  min={5}
+                  max={3600}
+                  value={g.stream_interval ?? 30}
+                  onChange={(e) => setG({ ...g, stream_interval: Math.max(5, Number(e.target.value) || 30) })}
+                />
+                <span className="affix-text">seconds</span>
+              </span>
+            </label>
+            <label className="field">
+              Poll interval (APs that cannot stream)
+              <span className="affix">
+                <input
+                  type="number"
+                  min={1}
+                  max={9999}
+                  value={g.interval}
+                  onChange={(e) => setG({ ...g, interval: Number(e.target.value) || 1 })}
+                />
+                <span className="affix-text">minutes</span>
+              </span>
+            </label>
+          </div>
+          <details className="advanced">
+            <summary>Advanced</summary>
+            <label className="field">
+              Status cache directory
+              <input type="text" className="mono" value={g.path} readOnly />
+              <span className="hint">
+                Kept for compatibility with configs imported from the original LuCI app; the server writes under{" "}
+                <span className="mono">APCTRL_STATE_DIR</span>.
+              </span>
+            </label>
+          </details>
         </div>
       </section>
 
@@ -191,27 +198,16 @@ export default function SettingsPage() {
           </p>
         </div>
         <div className="stack" style={{ gap: 14 }}>
-          <fieldset className="field">
-            <legend>Mode</legend>
-            <div className="stack" style={{ gap: 6 }}>
-              {NTP_MODES.map((m) => (
-                <label key={m.value} className="row" style={{ gap: 8, alignItems: "flex-start" }}>
-                  <input
-                    type="radio"
-                    name="ntp-mode"
-                    checked={ntp.mode === m.value}
-                    onChange={() => setNtp({ ...ntp, mode: m.value })}
-                  />
-                  <span>
-                    {m.label}
-                    <span className="hint" style={{ display: "block" }}>
-                      {m.help}
-                    </span>
-                  </span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
+          <div className="field">
+            <span>Mode</span>
+            <Segmented
+              label="NTP mode"
+              value={ntp.mode}
+              onChange={(mode) => setNtp({ ...ntp, mode })}
+              options={NTP_MODES.map((m) => ({ value: m.value, label: m.label }))}
+            />
+            <span className="hint">{NTP_MODES.find((m) => m.value === ntp.mode)?.help}</span>
+          </div>
           {ntp.mode === "relay" && (
             <label className="field">
               Upstream servers
@@ -242,12 +238,13 @@ export default function SettingsPage() {
                   Port the APs use
                   <input
                     type="number"
-                    min={0}
+                    min={1}
                     max={65535}
-                    value={ntp.advertise_port}
+                    placeholder={`same as listen port (${ntp.listen_port})`}
+                    value={ntp.advertise_port || ""}
                     onChange={(e) => setNtp({ ...ntp, advertise_port: Number(e.target.value) || 0 })}
                   />
-                  <span className="hint">0 = the listen port. Set it when the published host port differs.</span>
+                  <span className="hint">Set it when the host publishes a different port, e.g. 1123:123/udp.</span>
                 </label>
               </div>
               <label className="field">
@@ -255,7 +252,7 @@ export default function SettingsPage() {
                 <input
                   type="text"
                   className="mono"
-                  placeholder="automatic: the address each AP sees the controller connect from"
+                  placeholder="automatic: the address each AP connects from"
                   value={ntp.advertise_host}
                   onChange={(e) => setNtp({ ...ntp, advertise_host: e.target.value.trim() })}
                 />

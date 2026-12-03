@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiGet, apiPost, apiPutJson } from "./api";
 import { DataContext, type AppData } from "./data";
-import { collectClients, fmtAgo } from "./format";
+import { collectClients } from "./format";
 import ClientsPage from "./pages/Clients";
 import DevicesPage from "./pages/Devices";
 import GroupsPage from "./pages/Groups";
@@ -220,19 +220,6 @@ export default function App() {
                   )}
                 </a>
               ))}
-            </div>
-            <div className="nav-status">
-              <strong>
-                {polling ? (
-                  <span className="spinner" aria-hidden="true" />
-                ) : (
-                  <span className="dot" aria-hidden="true" />
-                )}
-                {polling ? "Polling APs…" : "Poller running"}
-              </strong>
-              <span>
-                Every {cfg.global.interval} min · last {fmtAgo(polledAgo)}
-              </span>
             </div>
           </nav>
 
