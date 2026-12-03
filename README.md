@@ -318,8 +318,32 @@ Because the image has no `dnsmasq`, `odhcpd` or `firewall4`, the per-host
 
 ## Status collection
 
-Each poll uploads two files to `/tmp` on the AP in one SSH connection and
-runs the first that works:
+The controller keeps **one SSH session open per AP**. It uploads the
+collector (and the NTP setup script) to `/tmp` on the AP, then runs
+`ucode /tmp/apctl-collect.uc stream N`, which sends a snapshot every N seconds
+(**Settings → Status updates**, default 30) as one JSON document per line:
+
+- **Liveness:** an AP counts as unreachable as soon as its session breaks, or
+  when no snapshot arrives for 3 × N + 30 seconds. `ServerAliveInterval`
+  notices a vanished AP (power cut, cable) within about 45 seconds even
+  between snapshots.
+- **Reconnects:** 2 seconds after a clean end (the collector restarts itself
+  daily to pick up a new version), otherwise with backoff from 5 seconds to 5
+  minutes.
+- **Shared connection:** the session is an OpenSSH shared connection
+  (`ControlMaster`, socket in `<state dir>/ssh/`). Deploys, firmware flashes,
+  scripts and NTP changes run over it in milliseconds instead of logging in
+  again (about 0.3 s per login on an EAP613). Only the stream may open a shared
+  connection; other commands connect on their own when there is none. Unix
+  socket paths are short, so sharing is off when the state directory path is
+  longer than 48 characters (it is `/data` in the container).
+- **On the AP:** the collector ends at once when the session closes (its next
+  write fails), and on `SIGHUP` or `SIGTERM`.
+- **Poll now** (`POST /api/v1/poll`) still runs an immediate one-off
+  collection on every AP.
+
+APs that cannot stream are polled instead, every **Poll interval** minutes for
+the legacy agent. Each poll runs the first of these that works:
 
 1. `share/apcontroller/apctl-collect.uc`, a `ucode` script (OpenWrt's own
    scripting language, already on every current image for its Wi-Fi scripts).
