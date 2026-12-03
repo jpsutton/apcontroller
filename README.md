@@ -323,11 +323,17 @@ DHCP, so they cannot know their clients' addresses or names. On the controller
 image, `apctl-dhcpsnoop` watches the DHCP traffic the AP bridges between its
 wireless clients and the network's DHCP server:
 
-- It listens on the wireless interfaces themselves, so it covers every SSID and
-  VLAN without an IP address on any of them.
-- An in-kernel BPF filter passes only UDP ports 67/68 to it, so the CPU cost is
-  a few packets per client per lease renewal. It runs as `nobody` once its
-  socket is open.
+- It taps each wireless interface itself (an `ETH_P_ALL` packet socket per
+  interface). That covers every SSID and VLAN without an IP address on any of
+  them, and sees both the client's requests and the server's unicast replies,
+  which the AP's bridge forwards without passing up the stack. Interfaces are
+  rescanned every 5 seconds, since `wifi reload` recreates them.
+- An in-kernel BPF filter passes only IPv4 UDP ports 67/68 to it, so the
+  daemon wakes for a few packets per client per lease renewal. The kernel
+  runs that short filter for every frame on the wireless interfaces and
+  clones each transmitted frame once to do so, as it does for `tcpdump`.
+- It runs as `nobody`, keeping only `CAP_NET_RAW` to open taps for new
+  interfaces.
 - It records each client's address and lease from the server's ACK, and the
   host name the client sends (DHCP option 12, or 81). Names are reduced to
   letters, digits, `.`, `_` and `-`.
@@ -342,8 +348,11 @@ Clients with static addresses never use DHCP and are not found this way. On
 stock OpenWrt the agent falls back to the AP's own leases and LuCI host hints,
 which in a dumb-AP setup know almost nothing.
 
-The daemon's source and unit tests are in `firmware/packages/apctl-dhcpsnoop/`
-(`make -C firmware/packages/apctl-dhcpsnoop/test check`).
+The daemon's source and tests are in `firmware/packages/apctl-dhcpsnoop/`:
+`make -C firmware/packages/apctl-dhcpsnoop/test check` runs the parser unit
+tests, and `unshare -rn sh firmware/packages/apctl-dhcpsnoop/test/bridge-test.sh`
+runs it end to end on a bridge, with the client and DHCP server in their own
+network namespaces. CI runs both.
 
 **Vendor.** The controller looks up each MAC address in the IEEE OUI registry
 (MA-L, MA-M and MA-S blocks). Addresses with the locally administered bit set
