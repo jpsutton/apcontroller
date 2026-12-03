@@ -24,6 +24,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: scripts/ci/check.sh
         run: scripts/ci/check.sh
+      # The DHCP snooping daemon on a bridge, as on an AP: needs root for
+      # network namespaces, and checks the drop to nobody + CAP_NET_RAW.
+      - name: DHCP snooping bridge test
+        run: sudo env SNOOP_USER=nobody unshare -n sh firmware/packages/apctl-dhcpsnoop/test/bridge-test.sh
       - name: actionlint
         uses: docker://rhysd/actionlint:latest
         with:
