@@ -969,6 +969,13 @@
             "title": "Interval",
             "default": 5
           },
+          "stream_interval": {
+            "type": "integer",
+            "maximum": 3600.0,
+            "minimum": 5.0,
+            "title": "Stream Interval",
+            "default": 30
+          },
           "path": {
             "type": "string",
             "title": "Path",

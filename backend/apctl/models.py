@@ -16,7 +16,10 @@ from apctl.validation import (
 
 
 class GlobalSection(BaseModel):
+    # Minutes between polls of APs that cannot stream (legacy agent).
     interval: int = Field(5, ge=1, le=9999)
+    # Seconds between status updates streamed by each AP.
+    stream_interval: int = Field(30, ge=5, le=3600)
     # Retained for UCI/JSON back-compat but INERT server-side: the controller
     # writes its status cache under the operator-controlled state_dir (Settings),
     # never a path chosen by an API client. See settings.state_dir.

@@ -1,5 +1,7 @@
 export interface GlobalSection {
   interval: number;
+  /** Seconds between status updates streamed by each AP. */
+  stream_interval?: number;
   path: string;
   column: string[];
   clientcolumn: string[];

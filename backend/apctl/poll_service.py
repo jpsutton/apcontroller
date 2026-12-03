@@ -138,6 +138,89 @@ def _write_private(path: Path, text: str) -> None:
         pass
 
 
+def ssh_kw(host: Host) -> dict:
+    """Connection arguments for scp_upload/ssh_exec/ssh_args."""
+    return {
+        "user": host.username,
+        "host": host.ipaddr,
+        "port": host.port,
+        "use_key": host.usekeyfile,
+        "keyfile": Path(host.keyfile) if host.keyfile else None,
+        "password": host.password,
+    }
+
+
+def ntp_plan_for(cfg: RootConfig, bundle_path: Path) -> tuple[tuple[str, list[str]] | None, str | None]:
+    """(plan, key) for apctl-ntp-setup; the key changes with the plan and the script."""
+    script = bundle_path / NTP_SETUP
+    plan = ntp_service.ap_plan(cfg.ntp)
+    if plan is None or not script.is_file():
+        return plan, None
+    version = hashlib.sha256(script.read_bytes()).hexdigest()[:12]
+    return plan, ntp_service.plan_key(plan, version)
+
+
+def bundle_files(bundle_path: Path) -> list[Path]:
+    """Files uploaded to /tmp on the AP: collector, legacy agent, NTP setup."""
+    agent = bundle_path / LEGACY_AGENT
+    if not agent.is_file():
+        raise FileNotFoundError(f"Missing agent at {agent}")
+    return [p for p in (bundle_path / COLLECTOR, agent, bundle_path / NTP_SETUP) if p.is_file()]
+
+
+def store_output(host: Host, out: str, *, basepath: Path, started: float, received_at: float) -> dict | None:
+    """Parse one collector/agent output and update this AP's status cache.
+
+    Returns the status dict, or None (and records a failed poll) when the
+    output is unusable. Untrusted input: capped, then parsed defensively.
+    """
+    text = out[:MAX_AGENT_BYTES]
+    try:
+        doc = json.loads(text)
+    except (ValueError, RecursionError):
+        doc = None
+    if not isinstance(doc, dict):
+        _record_poll(basepath, host, started, False, "agent output is not a JSON object")
+        return None
+    if doc.get("format") == collect.FORMAT:
+        status = collect.normalize(doc, received_at)
+        if status is None:
+            _record_poll(basepath, host, started, False, "collector output is malformed")
+            return None
+        _write_private(raw_path(basepath, host), text)
+    else:
+        status = doc  # legacy shell agent: already in the status shape
+    _write_private(confine_path(basepath, f"{host.ipaddr}-{host.id}"), json.dumps(status))
+    _record_poll(basepath, host, started, True)
+    # Fold this AP's DHCP-snooped bindings into the controller-wide table.
+    try:
+        dhcp_bindings.merge(basepath, status, int(received_at))
+    except (ValueError, OSError):
+        pass
+    return status
+
+
+async def maybe_apply_ntp(
+    host: Host,
+    *,
+    basepath: Path,
+    ssh_cfg: SshConfig,
+    ntp_plan: tuple[str, list[str]] | None,
+    ntp_key: str | None,
+    reconnected: bool,
+) -> None:
+    """Point the AP's time sync at the controller's choice when it changed,
+    after a reconnect, and hourly. Never raises: NTP must not fail a poll."""
+    due = _ntp_due(ntp_plan, ntp_key, _read_json(ntp_state_path(basepath, host)), time.time(), reconnected)
+    if due is None:
+        return
+    key = ntp_key if due == ntp_plan and ntp_key else ntp_service.plan_key(due, "default")
+    try:
+        await _apply_ntp(host, due, key, basepath=basepath, kw=ssh_kw(host), ssh_cfg=ssh_cfg)
+    except OSError:
+        pass
+
+
 async def poll_host(
     host: Host,
     *,
@@ -146,85 +229,36 @@ async def poll_host(
     ssh_cfg: SshConfig,
     ntp_plan: tuple[str, list[str]] | None = None,
     ntp_key: str | None = None,
-) -> None:
+) -> dict | None:
+    """One-shot poll: upload the bundle, run the collector (or the legacy
+    agent), store the result. Returns the status dict or None."""
     if not host.enabled or not host.ipaddr or not host.username:
-        return
-    use_key = host.usekeyfile
-    key_path = Path(host.keyfile) if host.keyfile else None
-    pw = host.password
-
+        return None
+    kw = ssh_kw(host)
     now = time.time()
     prev = _read_json(poll_state_path(basepath, host))
-    rc, _, _ = await scp_upload(
-        agent_paths,
-        "/tmp/",
-        user=host.username,
-        host=host.ipaddr,
-        port=host.port,
-        use_key=use_key,
-        keyfile=key_path,
-        password=pw,
-        cfg=ssh_cfg,
-    )
+    rc, _, _ = await scp_upload(agent_paths, "/tmp/", cfg=ssh_cfg, **kw)
     if rc != 0:
         _record_poll(basepath, host, now, False, f"agent upload failed (exit {rc})")
-        return
+        return None
     remote = REMOTE_CMD if any(p.name == COLLECTOR for p in agent_paths) else f"/tmp/{LEGACY_AGENT}"
-    code, out, _ = await ssh_exec(
-        remote,
-        user=host.username,
-        host=host.ipaddr,
-        port=host.port,
-        use_key=use_key,
-        keyfile=key_path,
-        password=pw,
-        cfg=ssh_cfg,
-    )
+    code, out, _ = await ssh_exec(remote, cfg=ssh_cfg, **kw)
     received_at = time.time()
     if code != 0 or not out.strip():
         # Keep the last good payload; the poll record marks it as stale.
         _record_poll(basepath, host, now, False, f"agent run failed (exit {code})")
-        return
-    # Untrusted output: cap it, then parse defensively.
-    text = out[:MAX_AGENT_BYTES]
-    try:
-        doc = json.loads(text)
-    except (ValueError, RecursionError):
-        doc = None
-    if not isinstance(doc, dict):
-        _record_poll(basepath, host, now, False, "agent output is not a JSON object")
-        return
-    if doc.get("format") == collect.FORMAT:
-        status = collect.normalize(doc, received_at)
-        if status is None:
-            _record_poll(basepath, host, now, False, "collector output is malformed")
-            return
-        _write_private(raw_path(basepath, host), text)
-    else:
-        status = doc  # legacy shell agent: already in the status shape
-    _write_private(confine_path(basepath, f"{host.ipaddr}-{host.id}"), json.dumps(status))
-    _record_poll(basepath, host, now, True)
-    # Fold this AP's DHCP-snooped bindings into the controller-wide table.
-    try:
-        dhcp_bindings.merge(basepath, status, int(received_at))
-    except (ValueError, OSError):
-        pass
-
-    # Point the AP's time sync at the controller's choice when it changed,
-    # after a reconnect, and hourly. A failure here never fails the poll.
-    if any(p.name == NTP_SETUP for p in agent_paths):
-        reconnected = bool(prev) and prev.get("ok") is False
-        due = _ntp_due(ntp_plan, ntp_key, _read_json(ntp_state_path(basepath, host)), now, reconnected)
-        if due is not None:
-            kw = {
-                "user": host.username, "host": host.ipaddr, "port": host.port,
-                "use_key": use_key, "keyfile": key_path, "password": pw,
-            }
-            key = ntp_key if due == ntp_plan and ntp_key else ntp_service.plan_key(due, "default")
-            try:
-                await _apply_ntp(host, due, key, basepath=basepath, kw=kw, ssh_cfg=ssh_cfg)
-            except OSError:
-                pass
+        return None
+    status = store_output(host, out, basepath=basepath, started=now, received_at=received_at)
+    if status is not None and any(p.name == NTP_SETUP for p in agent_paths):
+        await maybe_apply_ntp(
+            host,
+            basepath=basepath,
+            ssh_cfg=ssh_cfg,
+            ntp_plan=ntp_plan,
+            ntp_key=ntp_key,
+            reconnected=bool(prev) and prev.get("ok") is False,
+        )
+    return status
 
 
 async def poll_all(cfg: RootConfig, *, bundle_path: Path, state_dir: Path, ssh_cfg: SshConfig) -> None:
@@ -234,19 +268,8 @@ async def poll_all(cfg: RootConfig, *, bundle_path: Path, state_dir: Path, ssh_c
         base.chmod(0o700)
     except OSError:
         pass
-    agent = bundle_path / LEGACY_AGENT
-    if not agent.is_file():
-        raise FileNotFoundError(f"Missing agent at {agent}")
-    collector = bundle_path / COLLECTOR
-    agent_paths = [collector, agent] if collector.is_file() else [agent]
-    ntp_setup = bundle_path / NTP_SETUP
-    ntp_plan = ntp_key = None
-    if ntp_setup.is_file():
-        agent_paths.append(ntp_setup)
-        ntp_plan = ntp_service.ap_plan(cfg.ntp)
-        if ntp_plan is not None:
-            version = hashlib.sha256(ntp_setup.read_bytes()).hexdigest()[:12]
-            ntp_key = ntp_service.plan_key(ntp_plan, version)
+    agent_paths = bundle_files(bundle_path)
+    ntp_plan, ntp_key = ntp_plan_for(cfg, bundle_path)
 
     sem = asyncio.Semaphore(POLL_CONCURRENCY)
     per_host = _per_host_timeout(ssh_cfg)

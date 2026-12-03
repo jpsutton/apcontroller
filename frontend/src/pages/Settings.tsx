@@ -138,12 +138,29 @@ export default function SettingsPage() {
 
       <section className="card card-pad section-split" aria-labelledby="poll-h">
         <div>
-          <h2 id="poll-h">Polling</h2>
-          <p>How often the controller SSHes into each AP for status. An AP counts as unreachable as soon as a poll fails; its last known clients are then left out of the counts.</p>
+          <h2 id="poll-h">Status updates</h2>
+          <p>
+            The controller keeps one SSH session open to each AP, and the AP sends its status over it at this interval. An AP counts
+            as unreachable as soon as its session breaks or an update is overdue; its last known clients are then left out of the
+            counts. APs that cannot stream (no <span className="mono">ucode</span>) are polled instead.
+          </p>
         </div>
         <div className="field-row">
           <label className="field">
-            Interval
+            Update interval
+            <span className="affix">
+              <input
+                type="number"
+                min={5}
+                max={3600}
+                value={g.stream_interval ?? 30}
+                onChange={(e) => setG({ ...g, stream_interval: Math.max(5, Number(e.target.value) || 30) })}
+              />
+              <span className="affix-text">seconds</span>
+            </span>
+          </label>
+          <label className="field">
+            Poll interval (APs that cannot stream)
             <span className="affix">
               <input
                 type="number"
