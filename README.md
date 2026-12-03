@@ -24,6 +24,7 @@ This standalone port is released under the same **GNU GPLv3** license as the ori
 - Deploy to groups (same JSON + `apcontroller-agent-setconfig` flow as `apcontroller-sendconfig`).
 - Per-device ping, activity log, and script execution.
 - Optional per-SSID band steering (usteer + 802.11k/v); see [Band steering](#band-steering).
+- Time for the APs from the controller (an NTP relay by default), so APs need no internet route; see [Time (NTP)](#time-ntp).
 - Client IP addresses and host names from DHCP snooping on the APs, and the
   vendor from each client's MAC address; see [Client names and addresses](#client-names-and-addresses).
 - Stripped-down OpenWrt image for managed APs, built in CI, with sysupgrade from the UI. **Built for the author's particular AP hardware only**; see [Controller firmware image](#controller-firmware-image).
@@ -126,6 +127,7 @@ deployment:
 ```bash
 docker run -d --name apcontroller \
   -p 8080:8080 \
+  -p 123:123/udp \
   -v apctrl-data:/data \
   -e APCTRL_API_KEY="$(openssl rand -hex 32)" \
   ghcr.io/jpsutton/apcontroller:latest
@@ -397,6 +399,57 @@ from Wireshark's weekly export of the registry. Builds never download it.
 The Vendor column is on by default. Configs saved before it existed show it
 once; hide it under **Settings**.
 
+## Time (NTP)
+
+APs often have no route to the internet, so they cannot reach public time
+servers, and their clocks drift (the author's two APs were 8 hours apart).
+The controller fixes that without assuming anything about its host: **Settings
+→ Time** offers four modes.
+
+- **Relay** (default): the controller runs `chronyd` (included in the
+  container image), which syncs to the upstream servers (`pool.ntp.org` by
+  default) and serves that time to the APs. It runs with `-x`, so it never
+  touches the host's clock and needs no privileges; it does not matter whether
+  the host itself is synchronised. Until it has synchronised it answers as
+  unsynchronised, and APs ignore it.
+- **Controller clock**: serves the host's clock at stratum 10, with no
+  upstream, for sites without internet whose host has its own time source.
+- **External servers**: APs use servers you list (e.g. the LAN router); the
+  controller serves nothing.
+- **Off**: APs are left alone. An AP the controller configured before goes
+  back to OpenWrt's default servers once.
+
+`chronyd` answers only the configured APs (their IP addresses) plus any extra
+networks you list, rate-limits clients, and has no network command port. NTP
+replies are never larger than requests.
+
+**Reaching it.** The container listens on UDP 123; `docker-compose.yml`
+publishes `123:123/udp`, and the host firewall must let UDP 123 in from the APs.
+If the host's port 123 is taken, publish another host port (for example
+`1123:123/udp`) and set **Port the APs use** to it; the listen port inside the
+container is configurable too. APs are told the controller address they see as
+their SSH client, which with Docker's port publishing is the host's address;
+set **Address the APs use** when that is wrong (e.g. behind NAT, where you may
+also need to add the NAT network under **Also answer these networks**).
+
+**On the APs.** After a successful poll, the controller runs
+`share/apcontroller/apctl-ntp-setup` on the AP when the plan changed, after the
+AP was unreachable, and hourly; after a failed attempt it retries every 10
+minutes. The script:
+
+1. queries the new server once without setting the clock, and changes nothing
+   unless it answers with a synchronised time;
+2. for port 123, sets `system.ntp.server` and restarts OpenWrt's `sysntpd`;
+3. for any other port, disables `sysntpd` and runs busybox `ntpd` from its own
+   service (`/etc/init.d/apctl-ntp`), because `sysntpd` rejects `host:port`
+   entries and would then not start at all;
+4. reports `changed`, `unchanged` or `unreachable`, which the device panel shows
+   under **Time sync**, next to the AP's current **Clock** offset from the
+   controller.
+
+`GET /api/v1/ntp` returns the relay's state: whether it runs, synchronisation,
+stratum, offset and sources, and the last lines of its log.
+
 ## Migrating from UCI (`uci export apcontroller`)
 
 On the OpenWrt box that currently holds config:
@@ -424,7 +477,7 @@ cd backend && pipenv run python -m apctl.uci_import < uci-export.txt > ../data/c
 
 ## systemd
 
-See [deploy/apcontroller-standalone.service](deploy/apcontroller-standalone.service). Adjust `User`, paths, and use `pipenv run uvicorn` from the checked-out `backend` tree, or install into a venv and point `ExecStart` at that `uvicorn`.
+See [deploy/apcontroller-standalone.service](deploy/apcontroller-standalone.service). For the NTP relay, install `chrony` (only `chronyd` and `chronyc` are used; disable its own service) and let the unit bind the listen port (Settings → Time). Adjust `User`, paths, and use `pipenv run uvicorn` from the checked-out `backend` tree, or install into a venv and point `ExecStart` at that `uvicorn`.
 
 ## Environment variables
 

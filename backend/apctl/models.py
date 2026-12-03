@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import ipaddress
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from apctl.validation import (
@@ -213,6 +215,91 @@ class Group(BaseModel):
         return [safe_ident(x, field="group ref", maxlen=64) for x in v]
 
 
+NTP_MODES = ("relay", "local", "external", "off")
+
+
+def _host_port(v: str, *, field: str) -> str:
+    """'host' or 'host:port' (IPv6 literals as '[addr]:port')."""
+    host, port = v, ""
+    if v.startswith("["):
+        host, _, rest = v[1:].partition("]")
+        if rest.startswith(":"):
+            port = rest[1:]
+        elif rest:
+            raise ValueError(f"{field} must be host or host:port")
+    elif v.count(":") == 1:
+        host, port = v.split(":")
+    host_or_ip(host, field=field, allow_empty=False)
+    if port and (not port.isdigit() or not 1 <= int(port) <= 65535):
+        raise ValueError(f"{field} has an invalid port")
+    return v
+
+
+class NtpSettings(BaseModel):
+    """Time service for the managed APs.
+
+    relay    -- the controller syncs to ``upstream`` and serves that time
+                (chronyd -x: it never sets the host clock). Default.
+    local    -- the controller serves its own clock with no upstream, at a
+                high stratum (air-gapped sites whose host has its own source).
+    external -- the controller serves nothing; APs use ``servers``.
+    off      -- APs are left alone (an AP this controller configured before is
+                returned to OpenWrt's default servers once).
+    """
+
+    mode: str = "relay"
+    upstream: list[str] = Field(default_factory=lambda: ["pool.ntp.org"])
+    # UDP port chronyd listens on (inside the container).
+    listen_port: int = Field(123, ge=1, le=65535)
+    # What APs are told. Empty host = the controller address each AP sees as
+    # its SSH client; 0 port = listen_port.
+    advertise_host: str = ""
+    advertise_port: int = Field(0, ge=0, le=65535)
+    # external mode: host or host:port entries.
+    servers: list[str] = Field(default_factory=list)
+    # Extra client networks chronyd answers (CIDR); the configured APs always.
+    allow: list[str] = Field(default_factory=list)
+
+    @field_validator("mode")
+    @classmethod
+    def _v_mode(cls, v: str) -> str:
+        if v not in NTP_MODES:
+            raise ValueError(f"mode must be one of {', '.join(NTP_MODES)}")
+        return v
+
+    @field_validator("upstream")
+    @classmethod
+    def _v_upstream(cls, v: list[str]) -> list[str]:
+        if len(v) > 8:
+            raise ValueError("at most 8 upstream servers")
+        return [host_or_ip(x, field="upstream server", allow_empty=False) for x in v]
+
+    @field_validator("servers")
+    @classmethod
+    def _v_servers(cls, v: list[str]) -> list[str]:
+        if len(v) > 8:
+            raise ValueError("at most 8 NTP servers")
+        return [_host_port(x, field="NTP server") for x in v]
+
+    @field_validator("advertise_host")
+    @classmethod
+    def _v_adv(cls, v: str) -> str:
+        return host_or_ip(v, field="advertise_host")
+
+    @field_validator("allow")
+    @classmethod
+    def _v_allow(cls, v: list[str]) -> list[str]:
+        if len(v) > 32:
+            raise ValueError("at most 32 allowed networks")
+        out = []
+        for x in v:
+            try:
+                out.append(str(ipaddress.ip_network(x, strict=False)))
+            except ValueError as e:
+                raise ValueError(f"allow entry {x!r} is not an address or network") from e
+        return out
+
+
 class RootConfig(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
@@ -222,3 +309,4 @@ class RootConfig(BaseModel):
     vlans: list[Vlan] = Field(default_factory=list)
     groups: list[Group] = Field(default_factory=list)
     additional_script: str = ""
+    ntp: NtpSettings = Field(default_factory=NtpSettings)

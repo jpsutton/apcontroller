@@ -53,6 +53,35 @@ export interface Group {
   useadditionalscript: boolean;
 }
 
+export type NtpMode = "relay" | "local" | "external" | "off";
+
+export interface NtpSettings {
+  mode: NtpMode;
+  upstream: string[];
+  listen_port: number;
+  advertise_host: string;
+  advertise_port: number;
+  servers: string[];
+  allow: string[];
+}
+
+export interface NtpStatus {
+  mode: NtpMode | null;
+  available: boolean;
+  running: boolean;
+  log?: string[];
+  listen_port?: number;
+  ap_servers?: string[];
+  tracking?: {
+    reference?: string;
+    stratum?: number;
+    offset?: number | null;
+    leap?: string;
+    synchronised?: boolean;
+  };
+  sources?: { state: string; name: string; stratum: number; reach: string }[];
+}
+
 export interface RootConfig {
   global: GlobalSection;
   hosts: Host[];
@@ -60,6 +89,7 @@ export interface RootConfig {
   vlans: Vlan[];
   groups: Group[];
   additional_script: string;
+  ntp?: NtpSettings;
 }
 
 export interface StatusHost {
@@ -75,6 +105,10 @@ export interface StatusHost {
   last_poll_ok?: boolean | null;
   last_poll_ago?: number;
   last_poll_error?: string;
+  /** AP clock minus controller clock, seconds (status collector only). */
+  clock_offset?: number;
+  /** Last time-sync change pushed to this AP. */
+  ntp?: { mode: string; result: string; detail: string; ago: number };
   hostname?: string;
   model?: string;
   load?: string;

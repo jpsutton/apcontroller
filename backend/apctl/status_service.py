@@ -7,7 +7,7 @@ from typing import Any
 
 from apctl import dhcp_bindings, oui
 from apctl.models import Host, RootConfig
-from apctl.poll_service import MAX_AGENT_BYTES, poll_state_path
+from apctl.poll_service import MAX_AGENT_BYTES, ntp_state_path, poll_state_path
 from apctl.validation import confine_path, safe_int
 
 # Cap the number of client rows parsed from a single (untrusted) AP payload.
@@ -45,6 +45,14 @@ def _load_poll_state(path: Path) -> dict[str, Any] | None:
     if not isinstance(raw, dict) or not isinstance(raw.get("ok"), bool):
         return None
     return raw
+
+
+def _load_poll_state_any(path: Path) -> dict[str, Any] | None:
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        return None
+    return raw if isinstance(raw, dict) else None
 
 
 def build_host_payload(
@@ -129,6 +137,19 @@ def build_host_payload(
                         row["last_seen"] = safe_int(c.get("last_seen", 0))
                     clients.append(row)
                 payload[ck] = clients
+
+    if host.enabled and data_path.is_file() and data_path.stat().st_size > 0:
+        off = agent.get("clock_offset")
+        if isinstance(off, (int, float)) and not isinstance(off, bool):
+            payload["clock_offset"] = round(float(off), 1)
+    ntp = _load_poll_state_any(ntp_state_path(state_dir, host)) if host.enabled else None
+    if ntp:
+        payload["ntp"] = {
+            "mode": str(ntp.get("mode", ""))[:16],
+            "result": str(ntp.get("result", ""))[:16],
+            "detail": str(ntp.get("detail", ""))[:200],
+            "ago": max(0, now - safe_int(ntp.get("ts", now))),
+        }
 
     payload["lastcontact"] = lastcontact
     if not include_secrets:

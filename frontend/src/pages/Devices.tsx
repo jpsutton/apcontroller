@@ -51,6 +51,27 @@ function cellFor(key: string, row: StatusHost | undefined, h: Host): ReactNode {
   }
 }
 
+function fmtClockOffset(secs: number): string {
+  const a = Math.abs(secs);
+  if (a < 2) return "in sync";
+  const when = secs > 0 ? "ahead" : "behind";
+  return `${fmtDuration(a)} ${when}`;
+}
+
+function ntpLabel(ntp: StatusHost["ntp"] | undefined): string {
+  if (!ntp) return "not managed";
+  const target = ntp.mode === "default" ? "OpenWrt's default servers" : "the configured servers";
+  switch (ntp.result) {
+    case "changed":
+    case "unchanged":
+      return `Using ${target} (checked ${fmtAgo(ntp.ago)})`;
+    case "unreachable":
+      return `Not switched: ${ntp.detail.replace(/^unreachable /, "")} did not answer with a synchronised time`;
+    default:
+      return `Error: ${ntp.detail || ntp.result}`;
+  }
+}
+
 export default function DevicesPage() {
   const { cfg, statusBy, hosts, deploys, polledAgo, polling, pollNow, save } = useData();
   const { confirm } = useUi();
@@ -366,6 +387,8 @@ function DevicePanel({
     ["Software", row?.software || "—"],
     ["Load", row?.load || "—"],
     ["Uptime", reachable ? fmtDuration(row?.uptime) : "—"],
+    ["Clock", row?.clock_offset == null ? "—" : fmtClockOffset(row.clock_offset)],
+    ["Time sync", ntpLabel(row?.ntp)],
     ["SSH", `${host.username}@${host.ipaddr}:${host.port}`],
     ["Trunk port", host.trunk_port || "none (no VLANs)"],
     ["Mgmt VLAN", `${host.mgmt_vlan} (untagged)`],
