@@ -141,7 +141,7 @@ def build_host_payload(
     if host.enabled and data_path.is_file() and data_path.stat().st_size > 0:
         off = agent.get("clock_offset")
         if isinstance(off, (int, float)) and not isinstance(off, bool):
-            payload["clock_offset"] = round(float(off), 1)
+            payload["clock_offset"] = round(float(off), 1) + 0.0  # no -0.0
     ntp = _load_poll_state_any(ntp_state_path(state_dir, host)) if host.enabled else None
     if ntp:
         payload["ntp"] = {
