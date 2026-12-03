@@ -209,7 +209,8 @@ def normalize(raw: Any, received_at: float) -> dict[str, Any] | None:
     # AP wall clock minus controller clock, at the moment the output ended.
     ap_mono = _num(clock.get("monotonic"))
     if ap_mono is not None and ap_mono <= end:
-        out["clock_offset"] = round(ap_realtime + (end - ap_mono) - received_at, 1)
+        # "+ 0.0" turns -0.0 (a tiny negative offset rounded) into 0.0.
+        out["clock_offset"] = round(ap_realtime + (end - ap_mono) - received_at, 1) + 0.0
 
     board = data("board") if isinstance(data("board"), dict) else {}
     out["hostname"] = _text(board.get("hostname"), 64)
