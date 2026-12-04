@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { useData } from "../data";
 import { BANDS, bandLabel, ENCRYPTIONS, encryptionLabel, needsKey, nextId } from "../format";
-import type { RootConfig, Wifi } from "../types";
-import { Empty, Icon, Switch, ToggleChip, useUi } from "../ui";
+import type { RootConfig, ScheduleWindow, Wifi } from "../types";
+import { Empty, Icon, Segmented, Switch, ToggleChip, useUi } from "../ui";
 
 export function networkLabel(cfg: RootConfig, w: Wifi): string {
   if (!w.vlan) return `Management (${w.network}, untagged)`;
@@ -24,6 +24,10 @@ function blankWifi(cfg: RootConfig): Wifi {
     steering: false,
     network: "lan",
     vlan: "",
+    mac_acl: "off",
+    allowed_macs: [],
+    schedule: [],
+    rate_limit: { down_kbps: 0, up_kbps: 0 },
   };
 }
 
@@ -172,6 +176,8 @@ function WifiEditor({
   const [showKey, setShowKey] = useState(false);
   const [busy, setBusy] = useState(false);
   const set = (patch: Partial<Wifi>) => setW((cur) => ({ ...cur, ...patch }));
+  const updateWindow = (i: number, patch: Partial<ScheduleWindow>) =>
+    set({ schedule: (w.schedule ?? []).map((x, xi) => (xi === i ? { ...x, ...patch } : x)) });
 
   const groups = cfg.groups.filter((g) => g.wifi.includes(w.id)).map((g) => g.name || g.id);
   const keyRequired = needsKey(w.encryption);
@@ -317,6 +323,155 @@ function WifiEditor({
           <Switch label="Isolate clients" help="Stations on this SSID can’t reach each other" checked={w.isolate} onChange={(v) => set({ isolate: v })} />
           <Switch label="Hidden SSID" help="Don’t broadcast the network name" checked={w.hidden} onChange={(v) => set({ hidden: v })} />
         </div>
+
+        <fieldset className="field">
+          <legend>MAC filter</legend>
+          <Segmented<"off" | "allow">
+            label="MAC filter"
+            value={w.mac_acl ?? "off"}
+            onChange={(mac_acl) => set({ mac_acl })}
+            options={[
+              { value: "off", label: "Off" },
+              { value: "allow", label: "Allow list" },
+            ]}
+          />
+          {w.mac_acl === "allow" && (
+            <label className="field">
+              Allowed MACs
+              <textarea
+                className="code"
+                style={{ minHeight: 80 }}
+                placeholder="aa:bb:cc:dd:ee:ff"
+                value={(w.allowed_macs ?? []).join("\n")}
+                onChange={(e) =>
+                  set({ allowed_macs: e.target.value.split(/[\s,]+/).filter(Boolean).map((x) => x.toLowerCase()) })
+                }
+              />
+              <span className="hint">
+                One per line. Blocked clients (Clients page) are denied even when listed here. Applied when a group
+                deploys.
+              </span>
+            </label>
+          )}
+        </fieldset>
+
+        <fieldset className="field">
+          <legend>Schedule</legend>
+          <span className="hint">
+            The SSID is on only inside these windows, in AP local time (set the timezone in Settings). Empty: always
+            on. The AP's cron applies it, so it keeps working when the controller is down.
+          </span>
+          {(w.schedule ?? []).map((win, i) => (
+            <div key={i} className="alert-rule">
+              <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d, di) => (
+                  <ToggleChip
+                    key={d}
+                    check
+                    on={win.days.includes(di)}
+                    onToggle={() =>
+                      updateWindow(i, {
+                        days: win.days.includes(di) ? win.days.filter((x) => x !== di) : [...win.days, di],
+                      })
+                    }
+                  >
+                    {d}
+                  </ToggleChip>
+                ))}
+              </div>
+              <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                <label className="row" style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
+                  From
+                  <input
+                    type="time"
+                    className="input"
+                    style={{ width: "auto", minHeight: 32 }}
+                    value={win.start}
+                    onChange={(e) => updateWindow(i, { start: e.target.value })}
+                  />
+                </label>
+                <label className="row" style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
+                  To
+                  <input
+                    type="time"
+                    className="input"
+                    style={{ width: "auto", minHeight: 32 }}
+                    value={win.end}
+                    onChange={(e) => updateWindow(i, { end: e.target.value })}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-quiet"
+                  onClick={() => set({ schedule: (w.schedule ?? []).filter((_, xi) => xi !== i) })}
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+          ))}
+          <button
+            type="button"
+            className="btn btn-sm"
+            style={{ alignSelf: "flex-start" }}
+            onClick={() =>
+              set({ schedule: [...(w.schedule ?? []), { days: [1, 2, 3, 4, 5], start: "08:00", end: "18:00" }] })
+            }
+          >
+            <Icon name="plus" size={14} />
+            Add window
+          </button>
+        </fieldset>
+
+        <fieldset className="field">
+          <legend>Rate limit</legend>
+          <div className="field-row">
+            <label className="field">
+              Download
+              <span className="affix">
+                <input
+                  type="number"
+                  min={0}
+                  max={1000000}
+                  value={w.rate_limit?.down_kbps ?? 0}
+                  onChange={(e) =>
+                    set({
+                      rate_limit: {
+                        ...(w.rate_limit ?? { down_kbps: 0, up_kbps: 0 }),
+                        down_kbps: Math.max(0, Number(e.target.value) || 0),
+                      },
+                    })
+                  }
+                />
+                <span className="affix-text">kbit/s</span>
+              </span>
+            </label>
+            <label className="field">
+              Upload
+              <span className="affix">
+                <input
+                  type="number"
+                  min={0}
+                  max={1000000}
+                  value={w.rate_limit?.up_kbps ?? 0}
+                  onChange={(e) =>
+                    set({
+                      rate_limit: {
+                        ...(w.rate_limit ?? { down_kbps: 0, up_kbps: 0 }),
+                        up_kbps: Math.max(0, Number(e.target.value) || 0),
+                      },
+                    })
+                  }
+                />
+                <span className="affix-text">kbit/s</span>
+              </span>
+            </label>
+          </div>
+          <span className="hint">
+            0 means no cap. Applied on the APs with tc (the controller firmware ships it; stock APs need the tc
+            packages). Per-client caps are set from the Clients page.
+          </span>
+        </fieldset>
 
         <div className="row" style={{ gap: 10 }}>
           <button type="submit" className="btn btn-primary" disabled={busy || !dirty || problems.length > 0 || keyTooShort}>

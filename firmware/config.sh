@@ -26,6 +26,7 @@ PROFILES="tplink_eap613-v1"
 # PPPoE), the package manager and its HTTPS stack (images are replaced whole
 # by sysupgrade), and the unused EIP-93 crypto offload driver. No LuCI.
 PACKAGES="hostapd-mbedtls usteer iw apctl-dhcpsnoop \
+	tc kmod-sched-core kmod-sched-flower kmod-ifb kmod-sched-act-police \
 	-wpad-basic-mbedtls \
 	-dnsmasq -odhcpd-ipv6only -odhcp6c \
 	-firewall4 -nftables -kmod-nft-offload \

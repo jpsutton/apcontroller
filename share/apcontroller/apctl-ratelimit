@@ -1,0 +1,132 @@
+#!/bin/sh
+# Apply Wi-Fi rate limits written by apcontroller-agent-setconfig.
+#
+# /etc/apctl-ratelimit.conf lines (TAB separated):
+#   <ssid>	<down_kbps>	<up_kbps>        whole-SSID cap
+#   *	<mac>	<down_kbps>	<up_kbps>        per-client cap (all SSIDs)
+#
+# Download is shaped on the AP interface's egress (HTB, per-client classes
+# matched on the destination MAC). Upload is redirected to an ifb device with
+# ingress/mirred and shaped there (matched on the source MAC). Needs tc, the
+# htb/tbf/ingress schedulers, cls_flower, act_mirred and ifb (the controller
+# firmware ships them; see firmware/config.sh).
+#
+# Best effort: a missing module or an unknown interface skips that step and
+# never touches anything outside the Wi-Fi interfaces.
+
+CONF=/etc/apctl-ratelimit.conf
+[ -s "$CONF" ] || exit 0
+command -v tc >/dev/null 2>&1 || exit 0
+[ -e /usr/share/libubox/jshn.sh ] || exit 0
+. /usr/share/libubox/jshn.sh
+
+ssid_limit() {
+	awk -F'\t' -v s="$1" -v k="$2" '$1==s { print (k=="down" ? $2 : $3); exit }' "$CONF"
+}
+
+client_limit() {
+	awk -F'\t' -v m="$1" -v k="$2" '$1=="*" && $2==m { print (k=="down" ? $3 : $4); exit }' "$CONF"
+}
+
+CLIENTS=$(awk -F'\t' '$1=="*" { print $2 }' "$CONF")
+IFB_IDX=0
+
+want() {  # $1 ssid, $2 down|up
+	local M V
+	V=$(ssid_limit "$1" "$2")
+	[ -n "$V" ] && [ "$V" -gt 0 ] && return 0
+	for M in $CLIENTS; do
+		V=$(client_limit "$M" "$2")
+		[ -n "$V" ] && [ "$V" -gt 0 ] && return 0
+	done
+	return 1
+}
+
+apply_down() {  # $1 iface, $2 ssid
+	local IF=$1 SSID=$2 DN PARENT DEF M V I=30
+	DN=$(ssid_limit "$SSID" down)
+	[ -n "$DN" ] || DN=0
+	if ! want "$SSID" down; then
+		tc qdisc del dev "$IF" root 2>/dev/null
+		return
+	fi
+	PARENT=$DN
+	[ "$PARENT" -gt 0 ] || PARENT=1000000
+	DEF=$DN
+	[ "$DEF" -gt 0 ] || DEF=$PARENT
+	tc qdisc del dev "$IF" root 2>/dev/null
+	tc qdisc add dev "$IF" root handle 1: htb default 20 2>/dev/null || return
+	tc class add dev "$IF" parent 1: classid 1:1 htb rate "${PARENT}kbit" 2>/dev/null || return
+	tc class add dev "$IF" parent 1:1 classid 1:20 htb rate "${DEF}kbit" ceil "${PARENT}kbit" 2>/dev/null
+	for M in $CLIENTS; do
+		V=$(client_limit "$M" down)
+		if [ -n "$V" ] && [ "$V" -gt 0 ]; then
+			if tc class add dev "$IF" parent 1:1 classid "1:$I" htb rate "${V}kbit" ceil "${V}kbit" 2>/dev/null; then
+				tc filter add dev "$IF" parent 1: protocol all flower dst_mac "$M" classid "1:$I" 2>/dev/null
+			fi
+		fi
+		I=$((I + 1))
+	done
+}
+
+apply_up() {  # $1 iface, $2 ssid
+	local IF=$1 SSID=$2 UP PARENT DEF M V I=30 IFB
+	UP=$(ssid_limit "$SSID" up)
+	[ -n "$UP" ] || UP=0
+	if ! want "$SSID" up; then
+		tc qdisc del dev "$IF" ingress 2>/dev/null
+		return
+	fi
+	IFB_IDX=$((IFB_IDX + 1))
+	IFB="ifb$IFB_IDX"
+	if ! ip link show "$IFB" >/dev/null 2>&1; then
+		ip link add "$IFB" type ifb 2>/dev/null && ip link set "$IFB" up 2>/dev/null
+	fi
+	[ -e "/sys/class/net/$IFB" ] || return
+	tc qdisc del dev "$IF" ingress 2>/dev/null
+	tc qdisc add dev "$IF" handle ffff: ingress 2>/dev/null || return
+	tc filter add dev "$IF" parent ffff: protocol all u32 match u32 0 0 action mirred egress redirect dev "$IFB" 2>/dev/null
+	PARENT=$UP
+	[ "$PARENT" -gt 0 ] || PARENT=1000000
+	DEF=$UP
+	[ "$DEF" -gt 0 ] || DEF=$PARENT
+	tc qdisc del dev "$IFB" root 2>/dev/null
+	tc qdisc add dev "$IFB" root handle 1: htb default 20 2>/dev/null || return
+	tc class add dev "$IFB" parent 1: classid 1:1 htb rate "${PARENT}kbit" 2>/dev/null || return
+	tc class add dev "$IFB" parent 1:1 classid 1:20 htb rate "${DEF}kbit" ceil "${PARENT}kbit" 2>/dev/null
+	for M in $CLIENTS; do
+		V=$(client_limit "$M" up)
+		if [ -n "$V" ] && [ "$V" -gt 0 ]; then
+			if tc class add dev "$IFB" parent 1:1 classid "1:$I" htb rate "${V}kbit" ceil "${V}kbit" 2>/dev/null; then
+				tc filter add dev "$IFB" parent 1: protocol all flower src_mac "$M" classid "1:$I" 2>/dev/null
+			fi
+		fi
+		I=$((I + 1))
+	done
+}
+
+json_load "$(ubus call network.wireless status 2>/dev/null)" || exit 0
+json_get_keys RADIOS
+for R in $RADIOS; do
+	json_select "$R" || continue
+	if json_select interfaces; then
+		I=1
+		while json_is_a "$I" object; do
+			json_select "$I"
+			json_get_var IFNAME ifname
+			json_select config
+			json_get_var SSID ssid
+			json_select ..
+			json_select ..
+			if [ -n "$IFNAME" ] && [ -n "$SSID" ]; then
+				if [ -n "$(ssid_limit "$SSID" down)" ] || [ -n "$(ssid_limit "$SSID" up)" ] || [ -n "$CLIENTS" ]; then
+					apply_down "$IFNAME" "$SSID"
+					apply_up "$IFNAME" "$SSID"
+				fi
+			fi
+			I=$((I + 1))
+		done
+		json_select ..
+	fi
+	json_select ..
+done

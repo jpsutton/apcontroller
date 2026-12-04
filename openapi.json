@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AP Controller",
-    "version": "0.4.1"
+    "version": "0.5.0"
   },
   "paths": {
     "/health": {
@@ -18,6 +18,67 @@
                   "additionalProperties": true,
                   "type": "object",
                   "title": "Response Health Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/metrics": {
+      "get": {
+        "summary": "Metrics",
+        "description": "Prometheus exposition. Authorized by the API key or the metrics token.",
+        "operationId": "metrics_metrics_get",
+        "parameters": [
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -351,6 +412,65 @@
         }
       }
     },
+    "/api/v1/alerts/test": {
+      "post": {
+        "summary": "Api Alerts Test",
+        "description": "Send one test notification through a configured channel.",
+        "operationId": "api_alerts_test_api_v1_alerts_test_post",
+        "parameters": [
+          {
+            "name": "channel",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "webhook",
+              "title": "Channel"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Api Alerts Test Api V1 Alerts Test Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/additional-script": {
       "get": {
         "summary": "Api Get Additional Script",
@@ -588,6 +708,590 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Api Deploys Api V1 Deploys Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/events": {
+      "get": {
+        "summary": "Api Events",
+        "operationId": "api_events_api_v1_events_get",
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Since"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "host",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Host"
+            }
+          },
+          {
+            "name": "mac",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mac"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2000,
+              "minimum": 1,
+              "default": 200,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Api Events Api V1 Events Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/hosts/{host_id}/history": {
+      "get": {
+        "summary": "Api Host History",
+        "operationId": "api_host_history_api_v1_hosts__host_id__history_get",
+        "parameters": [
+          {
+            "name": "host_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Host Id"
+            }
+          },
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "24h",
+              "title": "Range"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Api Host History Api V1 Hosts  Host Id  History Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/clients": {
+      "get": {
+        "summary": "Api Clients",
+        "operationId": "api_clients_api_v1_clients_get",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(connected|known)$",
+              "default": "known",
+              "title": "State"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "",
+              "title": "Q"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2000,
+              "minimum": 1,
+              "default": 500,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Api Clients Api V1 Clients Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/clients/{mac}": {
+      "get": {
+        "summary": "Api Client",
+        "operationId": "api_client_api_v1_clients__mac__get",
+        "parameters": [
+          {
+            "name": "mac",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mac"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Api Client Api V1 Clients  Mac  Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/clients/{mac}/history": {
+      "get": {
+        "summary": "Api Client History",
+        "operationId": "api_client_history_api_v1_clients__mac__history_get",
+        "parameters": [
+          {
+            "name": "mac",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mac"
+            }
+          },
+          {
+            "name": "range",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "24h",
+              "title": "Range"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Api Client History Api V1 Clients  Mac  History Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/clients/{mac}/kick": {
+      "post": {
+        "summary": "Api Kick Client",
+        "description": "Deauthenticate a client (optionally banning it for a while).",
+        "operationId": "api_kick_client_api_v1_clients__mac__kick_post",
+        "parameters": [
+          {
+            "name": "mac",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mac"
+            }
+          },
+          {
+            "name": "ban_secs",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 86400,
+              "minimum": 0,
+              "default": 0,
+              "title": "Ban Secs"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Api Kick Client Api V1 Clients  Mac  Kick Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/clients/{mac}/info": {
+      "put": {
+        "summary": "Api Put Client Info",
+        "description": "Set a client's alias, note or blocked flag (blocking kicks it at once).",
+        "operationId": "api_put_client_info_api_v1_clients__mac__info_put",
+        "parameters": [
+          {
+            "name": "mac",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mac"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientInfoBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Api Put Client Info Api V1 Clients  Mac  Info Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Api Delete Client Info",
+        "operationId": "api_delete_client_info_api_v1_clients__mac__info_delete",
+        "parameters": [
+          {
+            "name": "mac",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mac"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Api Delete Client Info Api V1 Clients  Mac  Info Delete"
                 }
               }
             }
@@ -960,6 +1664,216 @@
   },
   "components": {
     "schemas": {
+      "AlertRule": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "channels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Channels"
+          },
+          "cooldown": {
+            "type": "integer",
+            "maximum": 86400.0,
+            "minimum": 0.0,
+            "title": "Cooldown",
+            "default": 900
+          },
+          "threshold": {
+            "type": "integer",
+            "maximum": 86400.0,
+            "minimum": 0.0,
+            "title": "Threshold",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "AlertRule"
+      },
+      "AlertsSettings": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "webhook": {
+            "$ref": "#/components/schemas/WebhookChannel"
+          },
+          "ntfy": {
+            "$ref": "#/components/schemas/NtfyChannel"
+          },
+          "email": {
+            "$ref": "#/components/schemas/EmailChannel"
+          },
+          "rules": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AlertRule"
+            },
+            "type": "object",
+            "title": "Rules"
+          }
+        },
+        "type": "object",
+        "title": "AlertsSettings",
+        "description": "Notifications: channels, and per-rule switches, thresholds and cooldowns."
+      },
+      "ApSyslog": {
+        "properties": {
+          "host": {
+            "type": "string",
+            "title": "Host",
+            "default": ""
+          },
+          "port": {
+            "type": "integer",
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "default": 514
+          },
+          "proto": {
+            "type": "string",
+            "title": "Proto",
+            "default": "udp"
+          }
+        },
+        "type": "object",
+        "title": "ApSyslog",
+        "description": "Remote syslog target pushed to the APs (empty host = leave them alone)."
+      },
+      "ClientInfo": {
+        "properties": {
+          "mac": {
+            "type": "string",
+            "title": "Mac"
+          },
+          "alias": {
+            "type": "string",
+            "title": "Alias",
+            "default": ""
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          },
+          "blocked": {
+            "type": "boolean",
+            "title": "Blocked",
+            "default": false
+          },
+          "rate_limit": {
+            "$ref": "#/components/schemas/RateLimit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mac"
+        ],
+        "title": "ClientInfo",
+        "description": "Controller-side facts and policy for one client MAC."
+      },
+      "ClientInfoBody": {
+        "properties": {
+          "alias": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alias"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "blocked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked"
+          },
+          "rate_limit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateLimit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "ClientInfoBody"
+      },
+      "EmailChannel": {
+        "properties": {
+          "host": {
+            "type": "string",
+            "title": "Host",
+            "default": ""
+          },
+          "port": {
+            "type": "integer",
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "default": 587
+          },
+          "starttls": {
+            "type": "boolean",
+            "title": "Starttls",
+            "default": true
+          },
+          "username": {
+            "type": "string",
+            "title": "Username",
+            "default": ""
+          },
+          "password": {
+            "type": "string",
+            "title": "Password",
+            "default": ""
+          },
+          "from": {
+            "type": "string",
+            "title": "From",
+            "default": ""
+          },
+          "to": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "To"
+          }
+        },
+        "type": "object",
+        "title": "EmailChannel"
+      },
       "GlobalSection": {
         "properties": {
           "interval": {
@@ -999,6 +1913,11 @@
             "type": "integer",
             "title": "Columns Rev",
             "default": 0
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone",
+            "default": ""
           }
         },
         "type": "object",
@@ -1058,6 +1977,48 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "HistorySettings": {
+        "properties": {
+          "sample_secs": {
+            "type": "integer",
+            "maximum": 3600.0,
+            "minimum": 5.0,
+            "title": "Sample Secs",
+            "default": 60
+          },
+          "raw_hours": {
+            "type": "integer",
+            "maximum": 720.0,
+            "minimum": 1.0,
+            "title": "Raw Hours",
+            "default": 48
+          },
+          "rollup5m_days": {
+            "type": "integer",
+            "maximum": 3650.0,
+            "minimum": 1.0,
+            "title": "Rollup5M Days",
+            "default": 30
+          },
+          "rollup1h_days": {
+            "type": "integer",
+            "maximum": 3650.0,
+            "minimum": 1.0,
+            "title": "Rollup1H Days",
+            "default": 365
+          },
+          "client_grace_secs": {
+            "type": "integer",
+            "maximum": 3600.0,
+            "minimum": 10.0,
+            "title": "Client Grace Secs",
+            "default": 90
+          }
+        },
+        "type": "object",
+        "title": "HistorySettings",
+        "description": "What the controller keeps in its history database (state_dir/history.db).\n\nRaw samples are one row per AP per ``sample_secs``; coarser resolutions\n(5 minutes, 1 hour) are rolled up from them and kept longer. The client\n``grace_secs`` is how long a client that no AP lists any more is still\nconsidered connected (hostapd keeps stale stations for a few minutes)."
       },
       "Host": {
         "properties": {
@@ -1136,6 +2097,27 @@
         ],
         "title": "Host"
       },
+      "NtfyChannel": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "default": "https://ntfy.sh"
+          },
+          "topic": {
+            "type": "string",
+            "title": "Topic",
+            "default": ""
+          },
+          "token": {
+            "type": "string",
+            "title": "Token",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "NtfyChannel"
+      },
       "NtpSettings": {
         "properties": {
           "mode": {
@@ -1188,6 +2170,39 @@
         "title": "NtpSettings",
         "description": "Time service for the managed APs.\n\nrelay    -- the controller syncs to ``upstream`` and serves that time\n            (chronyd -x: it never sets the host clock). Default.\nlocal    -- the controller serves its own clock with no upstream, at a\n            high stratum (air-gapped sites whose host has its own source).\nexternal -- the controller serves nothing; APs use ``servers``.\noff      -- APs are left alone (an AP this controller configured before is\n            returned to OpenWrt's default servers once)."
       },
+      "ObservabilitySettings": {
+        "properties": {
+          "syslog": {
+            "$ref": "#/components/schemas/SyslogTarget"
+          },
+          "ap_syslog": {
+            "$ref": "#/components/schemas/ApSyslog"
+          }
+        },
+        "type": "object",
+        "title": "ObservabilitySettings"
+      },
+      "RateLimit": {
+        "properties": {
+          "down_kbps": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Down Kbps",
+            "default": 0
+          },
+          "up_kbps": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Up Kbps",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "RateLimit",
+        "description": "Traffic cap in kbit/s; 0 means no cap in that direction."
+      },
       "RootConfig": {
         "properties": {
           "global": {
@@ -1228,10 +2243,50 @@
           },
           "ntp": {
             "$ref": "#/components/schemas/NtpSettings"
+          },
+          "history": {
+            "$ref": "#/components/schemas/HistorySettings"
+          },
+          "alerts": {
+            "$ref": "#/components/schemas/AlertsSettings"
+          },
+          "observability": {
+            "$ref": "#/components/schemas/ObservabilitySettings"
+          },
+          "clients": {
+            "items": {
+              "$ref": "#/components/schemas/ClientInfo"
+            },
+            "type": "array",
+            "title": "Clients"
           }
         },
         "type": "object",
         "title": "RootConfig"
+      },
+      "ScheduleWindow": {
+        "properties": {
+          "days": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Days"
+          },
+          "start": {
+            "type": "string",
+            "title": "Start",
+            "default": "08:00"
+          },
+          "end": {
+            "type": "string",
+            "title": "End",
+            "default": "18:00"
+          }
+        },
+        "type": "object",
+        "title": "ScheduleWindow",
+        "description": "When an SSID is on: a local-time window on the given weekdays.\n\nDays are cron-style (0 = Sunday). Windows do not cross midnight\n(``end`` must be after ``start``); for an overnight window add one\nwindow ending at 23:59 and another starting at 00:00."
       },
       "ScriptRunResult": {
         "properties": {
@@ -1248,6 +2303,30 @@
         },
         "type": "object",
         "title": "ScriptRunResult"
+      },
+      "SyslogTarget": {
+        "properties": {
+          "host": {
+            "type": "string",
+            "title": "Host",
+            "default": ""
+          },
+          "port": {
+            "type": "integer",
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "default": 514
+          },
+          "proto": {
+            "type": "string",
+            "title": "Proto",
+            "default": "udp"
+          }
+        },
+        "type": "object",
+        "title": "SyslogTarget",
+        "description": "Where the controller sends its event log (empty host = not forwarded)."
       },
       "UciImportBody": {
         "properties": {
@@ -1333,6 +2412,22 @@
         ],
         "title": "Vlan"
       },
+      "WebhookChannel": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "default": ""
+          },
+          "header": {
+            "type": "string",
+            "title": "Header",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "WebhookChannel"
+      },
       "Wifi": {
         "properties": {
           "id": {
@@ -1395,6 +2490,28 @@
             "type": "string",
             "title": "Vlan",
             "default": ""
+          },
+          "mac_acl": {
+            "type": "string",
+            "title": "Mac Acl",
+            "default": "off"
+          },
+          "allowed_macs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Allowed Macs"
+          },
+          "schedule": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleWindow"
+            },
+            "type": "array",
+            "title": "Schedule"
+          },
+          "rate_limit": {
+            "$ref": "#/components/schemas/RateLimit"
           }
         },
         "type": "object",

@@ -6,6 +6,15 @@ export interface GlobalSection {
   column: string[];
   clientcolumn: string[];
   columns_rev?: number;
+  /** POSIX TZ for the APs (Wi-Fi schedules run in AP local time). */
+  timezone?: string;
+}
+
+/** One on-window of an SSID schedule; days are 0 (Sunday) to 6. */
+export interface ScheduleWindow {
+  days: number[];
+  start: string;
+  end: string;
 }
 
 export interface Host {
@@ -44,6 +53,28 @@ export interface Wifi {
   steering: boolean;
   network: string;
   vlan: string;
+  /** "off", or "allow": only allowed_macs may associate. */
+  mac_acl?: "off" | "allow";
+  allowed_macs?: string[];
+  /** When the SSID is on; empty means always. */
+  schedule?: ScheduleWindow[];
+  /** Whole-SSID traffic cap (kbit/s). */
+  rate_limit?: RateLimit;
+}
+
+/** Traffic cap in kbit/s; 0 means no cap in that direction. */
+export interface RateLimit {
+  down_kbps: number;
+  up_kbps: number;
+}
+
+/** Controller-side client entry: alias, note and block flag. */
+export interface ClientInfo {
+  mac: string;
+  alias: string;
+  note: string;
+  blocked: boolean;
+  rate_limit?: RateLimit;
 }
 
 export interface Group {
@@ -84,6 +115,63 @@ export interface NtpStatus {
   sources?: { state: string; name: string; stratum: number; reach: string }[];
 }
 
+export interface HistorySettings {
+  sample_secs: number;
+  raw_hours: number;
+  rollup5m_days: number;
+  rollup1h_days: number;
+  client_grace_secs: number;
+}
+
+export interface WebhookChannel {
+  url: string;
+  header: string;
+}
+
+export interface NtfyChannel {
+  url: string;
+  topic: string;
+  token: string;
+}
+
+export interface EmailChannel {
+  host: string;
+  port: number;
+  starttls: boolean;
+  username: string;
+  password: string;
+  from: string;
+  to: string[];
+}
+
+export type AlertChannel = "webhook" | "ntfy" | "email";
+
+export interface AlertRule {
+  enabled: boolean;
+  channels: AlertChannel[];
+  cooldown: number;
+  threshold: number;
+}
+
+export interface AlertsSettings {
+  enabled: boolean;
+  webhook: WebhookChannel;
+  ntfy: NtfyChannel;
+  email: EmailChannel;
+  rules: Record<string, AlertRule>;
+}
+
+export interface SyslogTarget {
+  host: string;
+  port: number;
+  proto: "udp" | "tcp";
+}
+
+export interface ObservabilitySettings {
+  syslog: SyslogTarget;
+  ap_syslog: SyslogTarget;
+}
+
 export interface RootConfig {
   global: GlobalSection;
   hosts: Host[];
@@ -92,6 +180,94 @@ export interface RootConfig {
   groups: Group[];
   additional_script: string;
   ntp?: NtpSettings;
+  history?: HistorySettings;
+  alerts?: AlertsSettings;
+  observability?: ObservabilitySettings;
+  clients?: ClientInfo[];
+}
+
+/** One AP sample from /hosts/{id}/history (nullable gauges are averages). */
+export interface ApSample {
+  ts: number;
+  host: string;
+  res: number;
+  clients2g: number;
+  clients5g: number;
+  clients6g: number;
+  load1: number | null;
+  uptime: number | null;
+  rx_bytes: number | null;
+  tx_bytes: number | null;
+  busy2g: number;
+  busy5g: number;
+  busy6g: number;
+  noise2g: number;
+  noise5g: number;
+  noise6g: number;
+}
+
+/** One client sample from /clients/{mac}/history. */
+export interface ClientSample {
+  ts: number;
+  host: string;
+  band: string;
+  ssid: string;
+  signal: number;
+  rx: number;
+  tx: number;
+}
+
+/** A row of the clients table (seen at least once, connected or not). */
+export interface KnownClient {
+  mac: string;
+  first_seen: number;
+  last_seen: number;
+  host: string;
+  band: string;
+  ssid: string;
+  ip: string;
+  name: string;
+  vendor: string;
+  rx: number;
+  tx: number;
+  bytes: number;
+  sessions: number;
+  session_host?: string | null;
+  session_start?: number | null;
+}
+
+export interface ClientSession {
+  id: number;
+  mac: string;
+  host: string;
+  band: string;
+  ssid: string;
+  ip: string;
+  name: string;
+  start_ts: number;
+  end_ts: number | null;
+}
+
+export interface ClientRoam {
+  ts: number;
+  mac: string;
+  from_host: string;
+  to_host: string;
+  from_band: string;
+  to_band: string;
+}
+
+export type EventSeverity = "info" | "warning" | "error";
+
+export interface ControllerEvent {
+  id: number;
+  ts: number;
+  kind: string;
+  severity: EventSeverity;
+  host: string;
+  mac: string;
+  message: string;
+  data: Record<string, unknown> | null;
 }
 
 export interface StatusHost {

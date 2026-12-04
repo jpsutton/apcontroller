@@ -47,6 +47,11 @@ def _int(v: Any, default: int = 0) -> int:
     return int(n)
 
 
+def _count(v: Any) -> int:
+    """Unsigned decimal counter, as /proc files print it (text), or 0."""
+    return int(v) if isinstance(v, str) and v.isdigit() else _int(v)
+
+
 def _mac(v: Any) -> str:
     s = str(v).lower() if isinstance(v, str) else ""
     return s if _MAC.fullmatch(s) else ""
@@ -173,6 +178,64 @@ def _ap_mac(addrs: Any) -> str:
     return ""
 
 
+def _radios(per_if: dict[tuple[str, str], dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Per-band radio channel state from the nl80211 survey of each phy.
+
+    The survey lists every channel with its airtime counters; only the in-use
+    one (the channel the AP is on) is kept, first entry per band. busy % is
+    busy_time over elapsed survey time, the same figure ``iw dev ... survey``
+    prints, and 0-100.
+    """
+    out: dict[str, dict[str, Any]] = {}
+    for (name, _ifname), sec in per_if.items():
+        if name != "survey":
+            continue
+        rows = sec.get("data")
+        if not isinstance(rows, list):
+            continue
+        for r in rows[:MAX_TABLE_LINES]:
+            info = r.get("survey_info") if isinstance(r, dict) else None
+            if not isinstance(info, dict) or info.get("in_use") is not True:
+                continue
+            fb = freq_band(_int(info.get("frequency")))
+            if fb is None or fb[0] in out:
+                continue
+            busy, total = _int(info.get("busy_time", info.get("busy"))), _int(info.get("time"))
+            out[fb[0]] = {
+                "channel": fb[1],
+                "busy": round(min(busy, total) * 100 / total) if total > 0 else 0,
+                "noise": _int(info.get("noise")),
+            }
+    return out
+
+
+def _netdev(text: Any, vifs: dict[str, tuple[str, str]]) -> dict[str, dict[str, int]]:
+    """/proc/net/dev counters for the wireless interfaces and the uplink.
+
+    Uplink is the bridge (br-lan) when present, else eth0: its rx is what
+    reached the controller's network from all APs' clients.
+    """
+    rows: dict[str, tuple[int, int]] = {}
+    for line in _lines(text):
+        name, _, rest = line.partition(":")
+        if not rest:
+            continue
+        f = rest.split()
+        # /proc/net/dev: rx bytes, 7 more rx fields, tx bytes, ... (decimal text)
+        if len(f) < 9:
+            continue
+        rows[name.strip()] = (_count(f[0]), _count(f[8]))
+    out: dict[str, dict[str, int]] = {}
+    for ifname in vifs:
+        if ifname in rows:
+            out[ifname] = {"rx": rows[ifname][0], "tx": rows[ifname][1]}
+    for up in ("br-lan", "eth0"):
+        if up in rows:
+            out["uplink"] = {"rx": rows[up][0], "tx": rows[up][1]}
+            break
+    return out
+
+
 def normalize(raw: Any, received_at: float) -> dict[str, Any] | None:
     """Status dict for one AP, or None when ``raw`` is not a format-4 document."""
     if not isinstance(raw, dict) or raw.get("format") != FORMAT:
@@ -222,6 +285,9 @@ def normalize(raw: Any, received_at: float) -> dict[str, Any] | None:
     out["load"] = _load_str(system.get("load"))
     out["uptime"] = _int(system.get("uptime"))
     out["mac"] = _ap_mac(data("netdev-addr"))
+    caps = data("capabilities")
+    if isinstance(caps, dict):
+        out["capabilities"] = {k: caps.get(k) is True for k in ("tc", "cron")}
 
     # Access-point interfaces: ifname -> (ssid, band).
     vifs: dict[str, tuple[str, str]] = {}
@@ -238,6 +304,9 @@ def normalize(raw: Any, received_at: float) -> dict[str, Any] | None:
         channels.setdefault(fb[0], set()).add(fb[1])
     for band, chans in channels.items():
         out[f"channels{band}"] = " ".join(str(c) for c in sorted(chans))
+
+    out["radios"] = _radios(per_if)
+    out["netdev"] = _netdev(data("netdev"), vifs)
 
     leases = _parse_leases(data("leases"))
     snoop = _parse_snoop(data("snoop"))
@@ -268,6 +337,7 @@ def normalize(raw: Any, received_at: float) -> dict[str, Any] | None:
             clients.setdefault(band, []).append(
                 {
                     "ssid": ssid,
+                    "ifname": ifname,
                     "mac": mac,
                     # The AP's tx is what the client received, and vice versa.
                     "rx": _int(info.get("tx_bytes64", info.get("tx_bytes"))),

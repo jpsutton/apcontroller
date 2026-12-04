@@ -4,6 +4,7 @@ import { DataContext, type AppData } from "./data";
 import { collectClients } from "./format";
 import ClientsPage from "./pages/Clients";
 import DevicesPage from "./pages/Devices";
+import EventsPage from "./pages/Events";
 import GroupsPage from "./pages/Groups";
 import SettingsPage from "./pages/Settings";
 import VlansPage from "./pages/Vlans";
@@ -14,6 +15,7 @@ import { Dialog, errMsg, Icon, Spinner, UiContext, type ConfirmOptions, type Ico
 const ROUTES = [
   { id: "devices", label: "Devices", icon: "devices" },
   { id: "clients", label: "Clients", icon: "clients" },
+  { id: "events", label: "Events", icon: "events" },
   { id: "wifi", label: "Wi-Fi networks", icon: "wifi" },
   { id: "vlans", label: "VLANs", icon: "vlans" },
   { id: "groups", label: "Groups & deploy", icon: "groups" },
@@ -226,6 +228,7 @@ export default function App() {
           <main className="main">
             {route === "devices" && <DevicesPage />}
             {route === "clients" && <ClientsPage />}
+            {route === "events" && <EventsPage />}
             {route === "wifi" && <WifiPage />}
             {route === "vlans" && <VlansPage />}
             {route === "groups" && <GroupsPage />}

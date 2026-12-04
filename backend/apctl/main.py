@@ -16,8 +16,13 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
 from apctl import __version__
+from apctl.alerts import Alert, AlertManager
+from apctl.client_actions import kick_client
 from apctl.deploy_history import count_results, deploy_status, group_fingerprint, record_deploy
 from apctl.deploy_service import deploy_group
+from apctl.history import History
+from apctl.metrics import apply_syslog, render_metrics
+from apctl.telemetry import Telemetry
 from apctl.firmware_service import (
     FirmwareError,
     FirmwareImage,
@@ -26,7 +31,7 @@ from apctl.firmware_service import (
     inspect_host,
     load_manifest,
 )
-from apctl.models import RootConfig
+from apctl.models import ALERT_CHANNELS, ClientInfo, RateLimit, RootConfig, SyslogTarget
 from apctl.ntp_service import ChronyManager
 from apctl.stream_service import StreamManager
 from apctl.poll_service import poll_all
@@ -37,7 +42,7 @@ from apctl.status_service import build_activity, build_status
 from apctl.store import ConfigStore
 from apctl.ssh_runner import run_cmd, scp_upload, ssh_exec
 from apctl.uci_import import parse_uci_export
-from apctl.validation import safe_ident
+from apctl.validation import mac_address, safe_ident
 
 log = logging.getLogger("apctl")
 
@@ -131,6 +136,12 @@ def _strip_config_secrets(data: dict) -> dict:
     for w in data.get("wifis", []):
         if "key" in w:
             w["key"] = ""
+    alerts = data.get("alerts")
+    if isinstance(alerts, dict):
+        for section, field in (("webhook", "header"), ("ntfy", "token"), ("email", "password")):
+            inner = alerts.get(section)
+            if isinstance(inner, dict) and field in inner:
+                inner[field] = ""
     return data
 
 
@@ -157,6 +168,13 @@ def _preserve_secrets(incoming: RootConfig, current: RootConfig) -> None:
     for w in incoming.wifis:
         if not w.key and old_wifis.get(w.id) and old_wifis[w.id].key:
             w.key = old_wifis[w.id].key
+    # Notification secrets: a blank value means "unchanged", like passwords.
+    old_alerts = current.alerts
+    for section, field in (("webhook", "header"), ("ntfy", "token"), ("email", "password")):
+        new_inner = getattr(incoming.alerts, section)
+        old_inner = getattr(old_alerts, section)
+        if not getattr(new_inner, field) and getattr(old_inner, field):
+            setattr(new_inner, field, getattr(old_inner, field))
 
 
 @router.put("/config")
@@ -164,9 +182,15 @@ async def api_put_config(request: Request, body: RootConfig) -> dict:
     store = get_store(request)
     _preserve_secrets(body, store.load())
     store.save(body)
+    telemetry: Telemetry | None = getattr(request.app.state, "telemetry", None)
+    if telemetry is not None:
+        telemetry.settings = body.history
+        telemetry.aliases = {c.mac: c.alias for c in body.clients if c.alias}
+        telemetry.event("config_saved", "Configuration saved")
     ntp: ChronyManager | None = getattr(request.app.state, "ntp", None)
     if ntp is not None:
         await ntp.apply(body.ntp, body.hosts)
+    apply_syslog(body.observability.syslog)
     streams: StreamManager | None = getattr(request.app.state, "streams", None)
     if streams is not None:
         streams.reconcile(body)
@@ -180,6 +204,23 @@ async def api_ntp(request: Request) -> dict:
     if ntp is None:
         return {"mode": None, "available": False, "running": False}
     return await ntp.status()
+
+
+@router.post("/alerts/test")
+async def api_alerts_test(request: Request, channel: str = Query("webhook")) -> dict:
+    """Send one test notification through a configured channel."""
+    if channel not in ALERT_CHANNELS:
+        raise HTTPException(400, f"channel must be one of {', '.join(ALERT_CHANNELS)}")
+    cfg = get_store(request).load()
+    manager: AlertManager | None = getattr(request.app.state, "alerts", None)
+    if manager is None:
+        raise HTTPException(503, "Alerts are not running")
+    alert = Alert(
+        "test", "AP Controller: test notification",
+        "This is a test notification from AP Controller.", severity="info",
+    )
+    ok, failed = await manager.notifier.send(cfg.alerts, alert, [channel])
+    return {"ok": ok, "failed": failed}
 
 
 @router.get("/additional-script", response_class=PlainTextResponse)
@@ -216,6 +257,7 @@ async def api_poll(request: Request) -> dict:
             bundle_path=settings.bundle_path,
             state_dir=_state_dir(settings),
             ssh_cfg=_ssh_cfg(settings),
+            telemetry=getattr(request.app.state, "telemetry", None),
         )
         request.app.state.last_poll = time.monotonic()
     return {"ok": True}
@@ -252,6 +294,15 @@ async def api_deploy(
             ok=ok,
             total=total,
         )
+        telemetry: Telemetry | None = getattr(request.app.state, "telemetry", None)
+        if telemetry is not None and ok is not None and total:
+            succeeded = ok == total
+            telemetry.event(
+                "deploy_ok" if succeeded else "deploy_failed",
+                f"Deploy of {group.name or group.id}: {ok}/{total} APs succeeded",
+                severity="info" if succeeded else "warning",
+                data={"group": group.id, "ok": ok, "total": total},
+            )
     return {"stdout": out, "stderr": ""}
 
 
@@ -261,6 +312,192 @@ async def api_deploys(request: Request) -> dict:
     settings = get_settings(request)
     cfg = get_store(request).load()
     return {"groups": deploy_status(cfg, _state_dir(settings))}
+
+
+# -- history, events and clients ----------------------------------------------
+
+HISTORY_RANGES = {"1h": 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400, "1y": 365 * 86400}
+
+
+def _history_window(range_: str) -> tuple[int, int, int]:
+    """(since, until, resolution) for a range name, matching retention."""
+    span = HISTORY_RANGES.get(range_)
+    if span is None:
+        raise HTTPException(400, f"range must be one of {', '.join(HISTORY_RANGES)}")
+    until = int(time.time())
+    # Raw samples live 48 h, 5-minute rollups 30 days, hourly rollups a year.
+    res = 3600 if span > 30 * 86400 else 300 if span > 48 * 3600 else 60
+    return until - span, until, res
+
+
+def _history(request: Request) -> History:
+    return request.app.state.history
+
+
+@router.get("/events")
+async def api_events(
+    request: Request,
+    since: int = Query(0, ge=0),
+    kind: str | None = None,
+    host: str | None = None,
+    mac: str | None = None,
+    limit: int = Query(200, ge=1, le=2000),
+) -> dict:
+    return {"events": _history(request).events(since=since, kind=kind, host=host, mac=mac, limit=limit)}
+
+
+@router.get("/hosts/{host_id}/history")
+async def api_host_history(
+    request: Request,
+    host_id: str,
+    range_: str = Query("24h", alias="range"),
+) -> dict:
+    cfg = get_store(request).load()
+    if not any(h.id == host_id for h in cfg.hosts):
+        raise HTTPException(404, "Unknown host")
+    since, until, res = _history_window(range_)
+    return {
+        "host": host_id,
+        "range": range_,
+        "res": res,
+        "samples": _history(request).ap_history(host_id, since, until, res),
+    }
+
+
+@router.get("/clients")
+async def api_clients(
+    request: Request,
+    state: str = Query("known", pattern="^(connected|known)$"),
+    q: str = "",
+    limit: int = Query(500, ge=1, le=2000),
+) -> dict:
+    return {"clients": _history(request).clients(state=state, q=q, limit=limit)}
+
+
+@router.get("/clients/{mac}")
+async def api_client(request: Request, mac: str) -> dict:
+    h = _history(request)
+    client = h.client(mac)
+    if client is None:
+        raise HTTPException(404, "Unknown client")
+    m = client["mac"]
+    return {"client": client, "sessions": h.sessions(m), "roams": h.roams(m)}
+
+
+@router.get("/clients/{mac}/history")
+async def api_client_history(
+    request: Request,
+    mac: str,
+    range_: str = Query("24h", alias="range"),
+) -> dict:
+    h = _history(request)
+    client = h.client(mac)
+    if client is None:
+        raise HTTPException(404, "Unknown client")
+    since, until, _ = _history_window(range_)
+    return {"mac": client["mac"], "range": range_, "samples": h.client_history(mac, since, until)}
+
+
+class ClientInfoBody(BaseModel):
+    alias: str | None = None
+    note: str | None = None
+    blocked: bool | None = None
+    rate_limit: RateLimit | None = None
+
+
+async def _kick_client(request: Request, mac: str, ban_secs: int) -> list[dict]:
+    """Kick ``mac`` from the APs that list it (or all enabled APs)."""
+    settings = get_settings(request)
+    cfg = get_store(request).load()
+    listed: set[str] = set()
+    for h in build_status(cfg, state_dir=_state_dir(settings))["hosts"]:
+        for band in ("2g", "5g", "6g"):
+            for c in h.get(f"clientslist{band}") or []:
+                if str(c.get("mac", "")).lower() == mac:
+                    listed.add(h["section"])
+    targets = [h for h in cfg.hosts if h.id in listed] or [h for h in cfg.hosts if h.enabled]
+    return await kick_client(targets, mac, ban_secs=ban_secs, ssh_cfg=_ssh_cfg(settings))
+
+
+@router.post("/clients/{mac}/kick")
+async def api_kick_client(
+    request: Request,
+    mac: str,
+    ban_secs: int = Query(0, ge=0, le=86400),
+) -> dict:
+    """Deauthenticate a client (optionally banning it for a while)."""
+    try:
+        m = mac_address(mac)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    results = await _kick_client(request, m, ban_secs)
+    telemetry: Telemetry | None = getattr(request.app.state, "telemetry", None)
+    if telemetry is not None:
+        telemetry.event(
+            "kick", f"Kicked {m}" + (f" (banned {ban_secs} s)" if ban_secs else ""),
+            mac=m, data={"results": results},
+        )
+    return {"results": results}
+
+
+@router.put("/clients/{mac}/info")
+async def api_put_client_info(request: Request, mac: str, body: ClientInfoBody) -> dict:
+    """Set a client's alias, note or blocked flag (blocking kicks it at once)."""
+    try:
+        m = mac_address(mac)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    store = get_store(request)
+
+    def fn(c: RootConfig) -> RootConfig:
+        cur = next((x for x in c.clients if x.mac == m), None)
+        entry = ClientInfo(
+            mac=m,
+            alias=body.alias if body.alias is not None else (cur.alias if cur else ""),
+            note=body.note if body.note is not None else (cur.note if cur else ""),
+            blocked=body.blocked if body.blocked is not None else (cur.blocked if cur else False),
+            rate_limit=body.rate_limit
+            if body.rate_limit is not None
+            else (cur.rate_limit if cur else RateLimit()),
+        )
+        c.clients = [x for x in c.clients if x.mac != m] + [entry]
+        return c
+
+    try:
+        cfg = store.mutate(fn)
+    except ValidationError as e:
+        raise HTTPException(422, str(e)) from e
+    telemetry: Telemetry | None = getattr(request.app.state, "telemetry", None)
+    if telemetry is not None:
+        telemetry.aliases = {c.mac: c.alias for c in cfg.clients if c.alias}
+    entry = next(c for c in cfg.clients if c.mac == m)
+    results: list[dict] = []
+    if entry.blocked and (body.blocked is True):
+        results = await _kick_client(request, m, 86400)
+        if telemetry is not None:
+            telemetry.event(
+                "block", f"Blocked {entry.alias or m} (banned 24 h)", mac=m,
+                data={"results": results},
+            )
+    return {"ok": True, "client": entry.model_dump(), "results": results}
+
+
+@router.delete("/clients/{mac}/info")
+async def api_delete_client_info(request: Request, mac: str) -> dict:
+    try:
+        m = mac_address(mac)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+    def fn(c: RootConfig) -> RootConfig:
+        c.clients = [x for x in c.clients if x.mac != m]
+        return c
+
+    cfg = get_store(request).mutate(fn)
+    telemetry: Telemetry | None = getattr(request.app.state, "telemetry", None)
+    if telemetry is not None:
+        telemetry.aliases = {c.mac: c.alias for c in cfg.clients if c.alias}
+    return {"ok": True}
 
 
 @router.post("/hosts/{host_id}/ping")
@@ -333,6 +570,7 @@ async def api_host_firmware_flash(
         raise HTTPException(409, "A deploy or flash is already in progress")
     async with lock:
         ssh_cfg = _ssh_cfg(settings)
+        telemetry: Telemetry | None = getattr(request.app.state, "telemetry", None)
         try:
             fw = await inspect_host(host, ssh_cfg=ssh_cfg)
             image = image_for_board(images, fw.board_name)
@@ -342,7 +580,17 @@ async def api_host_firmware_flash(
                 raise HTTPException(409, f"Already running {image.version}")
             out = await flash_host(host, image, ssh_cfg=ssh_cfg)
         except FirmwareError as e:
+            if telemetry is not None:
+                telemetry.event(
+                    "flash_failed", f"Firmware flash of {host.name or host.id} failed: {e}",
+                    severity="warning", host=host.id,
+                )
             raise HTTPException(502, str(e)) from e
+        if telemetry is not None:
+            telemetry.event(
+                "flash_ok", f"Firmware flashed on {host.name or host.id}",
+                host=host.id, data={"version": image.version},
+            )
     return {"stdout": out, "stderr": ""}
 
 
@@ -437,28 +685,65 @@ async def _scheduler(app: FastAPI) -> None:
         await asyncio.sleep(15)
 
 
+async def _alert_loop(app: FastAPI) -> None:
+    """Re-evaluate duration conditions (AP offline, flapping, clock skew)."""
+    manager: AlertManager = app.state.alerts
+    while True:
+        await asyncio.sleep(15)
+        try:
+            await manager.check()
+        except Exception:
+            log.exception("alert check failed")
+
+
+async def _maintenance(app: FastAPI) -> None:
+    """Roll up and prune the history database hourly."""
+    telemetry: Telemetry = app.state.telemetry
+    while True:
+        await asyncio.sleep(3600)
+        telemetry.maintenance()
+
+
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI):
     app.state.last_poll = 0.0
     app.state.poll_lock = asyncio.Lock()
     app.state.deploy_lock = asyncio.Lock()
     settings: Settings = app.state.settings
+    app.state.history = History(_state_dir(settings) / "history.db")
+    app.state.telemetry = Telemetry(app.state.history, app.state.store.load().history)
     app.state.streams = StreamManager(
-        bundle_path=settings.bundle_path, state_dir=_state_dir(settings), ssh_cfg=_ssh_cfg(settings)
+        bundle_path=settings.bundle_path,
+        state_dir=_state_dir(settings),
+        ssh_cfg=_ssh_cfg(settings),
+        telemetry=app.state.telemetry,
     )
     app.state.poll_task = asyncio.create_task(_scheduler(app))
+    app.state.maintenance_task = asyncio.create_task(_maintenance(app))
+    app.state.alerts = AlertManager(
+        app.state.telemetry, app.state.store.load, app.state.history, _state_dir(settings)
+    )
+    app.state.telemetry.listeners.append(app.state.alerts.on_event)
+    app.state.alert_task = asyncio.create_task(_alert_loop(app))
     app.state.ntp = ChronyManager(_state_dir(settings))
     try:
         cfg = app.state.store.load()
+        app.state.telemetry.aliases = {c.mac: c.alias for c in cfg.clients if c.alias}
         await app.state.ntp.apply(cfg.ntp, cfg.hosts)
+        apply_syslog(cfg.observability.syslog)
     except Exception:
         log.exception("starting the NTP relay failed")
     yield
     app.state.poll_task.cancel()
-    with contextlib.suppress(asyncio.CancelledError):
-        await app.state.poll_task
+    app.state.maintenance_task.cancel()
+    app.state.alert_task.cancel()
+    for task in (app.state.poll_task, app.state.maintenance_task, app.state.alert_task):
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
     await app.state.streams.stop_all()
     await app.state.ntp.stop()
+    apply_syslog(SyslogTarget())
+    app.state.history.close()
 
 
 async def _limit_body_size(request: Request, call_next):
@@ -495,6 +780,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/health")
     async def health() -> dict:
         return {"status": "ok"}
+
+    @app.get("/metrics")
+    async def metrics(
+        request: Request,
+        x_api_key: Annotated[str | None, Header()] = None,
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> PlainTextResponse:
+        """Prometheus exposition. Authorized by the API key or the metrics token."""
+        s: Settings = request.app.state.settings
+        authorized = not s.api_key and not s.metrics_token
+        if s.api_key and x_api_key and hmac.compare_digest(x_api_key, s.api_key):
+            authorized = True
+        if s.metrics_token and authorization and hmac.compare_digest(
+            authorization, f"Bearer {s.metrics_token}"
+        ):
+            authorized = True
+        if not authorized:
+            return PlainTextResponse("Unauthorized", status_code=401)
+        return PlainTextResponse(
+            render_metrics(
+                app.state.store.load(), _state_dir(s), include_clients=s.metrics_clients
+            ),
+            media_type="text/plain; version=0.0.4",
+        )
 
     app.include_router(router)
 

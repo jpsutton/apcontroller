@@ -39,6 +39,11 @@ export async function apiPost(path: string): Promise<void> {
   if (!r.ok) throw new Error(`${path}: ${r.status}`);
 }
 
+export async function apiDelete(path: string): Promise<void> {
+  const r = await fetch(`${base}${path}`, { method: "DELETE", headers: headers() });
+  if (!r.ok) await fail(path, r);
+}
+
 export async function apiPostJson<T>(path: string, body?: unknown): Promise<T> {
   const r = await fetch(`${base}${path}`, {
     method: "POST",

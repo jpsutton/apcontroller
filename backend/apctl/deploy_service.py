@@ -5,7 +5,7 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
-from apctl.models import Group, Host, RootConfig, Vlan, Wifi
+from apctl.models import MAX_MAC_LIST, Group, Host, RootConfig, Vlan, Wifi
 from apctl.ssh_runner import SshConfig, scp_upload, ssh_exec
 
 # Seconds the on-device watchdog waits before auto-restoring the pre-deploy
@@ -64,8 +64,21 @@ def build_deploy_document(cfg: RootConfig, group: Group, host: Host) -> dict:
     doc["mgmt_vlan"] = host.mgmt_vlan
     doc["dumb_ap"] = 1 if host.dumb_ap else 0
     doc["rollback_secs"] = ROLLBACK_SECS
+    doc["timezone"] = cfg.global_.timezone
+    # Per-client rate limits, applied by apctl-ratelimit on each AP.
+    doc["client_rate_limits"] = [
+        {"mac": c.mac, "down": c.rate_limit.down_kbps, "up": c.rate_limit.up_kbps}
+        for c in cfg.clients
+        if c.rate_limit.active
+    ]
+    # Remote syslog target for the AP's own log (empty host = leave it alone).
+    ap_log = cfg.observability.ap_syslog
+    doc["log_ip"] = ap_log.host
+    doc["log_port"] = ap_log.port
+    doc["log_proto"] = ap_log.proto
 
     used_vlans: dict[str, Vlan] = {}
+    blocked = [c.mac for c in cfg.clients if c.blocked]
     for wid in group.wifi:
         w = _wifi_by_id(cfg, wid)
         if not w:
@@ -74,6 +87,16 @@ def build_deploy_document(cfg: RootConfig, group: Group, host: Host) -> dict:
         network = vlan.id if vlan else w.network
         if vlan:
             used_vlans[vlan.id] = vlan
+        # MAC filter: an allow list on the SSID, or the global block list.
+        # Blocked MACs are dropped from allow lists: block wins.
+        macfilter, maclist = "", []
+        if w.mac_acl == "allow":
+            macfilter = "allow"
+            maclist = [m for m in w.allowed_macs if m not in blocked]
+        elif blocked:
+            macfilter = "deny"
+            maclist = blocked
+        maclist = maclist[:MAX_MAC_LIST]
         for band in w.band:
             doc["wifis"].append(
                 {
@@ -86,6 +109,14 @@ def build_deploy_document(cfg: RootConfig, group: Group, host: Host) -> dict:
                     "isolate": 1 if w.isolate else 0,
                     "steering": 1 if w.steering else 0,
                     "network": network,
+                    "macfilter": macfilter,
+                    "maclist": " ".join(maclist),
+                    # days pre-joined for the shell: "0,1,2".
+                    "schedule": [
+                        {"days": ",".join(str(d) for d in win.days), "start": win.start, "end": win.end}
+                        for win in w.schedule
+                    ],
+                    "rate_limit": {"down": w.rate_limit.down_kbps, "up": w.rate_limit.up_kbps},
                 }
             )
 
@@ -202,6 +233,14 @@ async def deploy_group(
             await _up(user_script_local, "/tmp/apcontroller.user")
             if agent_as.is_file():
                 await _up(agent_as, "/tmp/apcontroller-agent-as")
+
+        # The schedule helper is installed by setconfig when an SSID has one.
+        schedule_script = bundle_path / "apctl-wifi-schedule"
+        if schedule_script.is_file():
+            await _up(schedule_script, "/tmp/apctl-wifi-schedule")
+        rate_script = bundle_path / "apctl-ratelimit"
+        if rate_script.is_file():
+            await _up(rate_script, "/tmp/apctl-ratelimit")
 
         rc1, _, _ = await _up(cmd_file, remote_cmd_file)
         if rc1 != 0:
