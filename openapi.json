@@ -1900,6 +1900,11 @@
             "type": "integer",
             "title": "Columns Rev",
             "default": 0
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone",
+            "default": ""
           }
         },
         "type": "object",
@@ -2225,6 +2230,30 @@
         "type": "object",
         "title": "RootConfig"
       },
+      "ScheduleWindow": {
+        "properties": {
+          "days": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Days"
+          },
+          "start": {
+            "type": "string",
+            "title": "Start",
+            "default": "08:00"
+          },
+          "end": {
+            "type": "string",
+            "title": "End",
+            "default": "18:00"
+          }
+        },
+        "type": "object",
+        "title": "ScheduleWindow",
+        "description": "When an SSID is on: a local-time window on the given weekdays.\n\nDays are cron-style (0 = Sunday). Windows do not cross midnight\n(``end`` must be after ``start``); for an overnight window add one\nwindow ending at 23:59 and another starting at 00:00."
+      },
       "ScriptRunResult": {
         "properties": {
           "stdout": {
@@ -2439,6 +2468,13 @@
             },
             "type": "array",
             "title": "Allowed Macs"
+          },
+          "schedule": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleWindow"
+            },
+            "type": "array",
+            "title": "Schedule"
           }
         },
         "type": "object",
