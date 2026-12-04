@@ -1815,3 +1815,12 @@ textarea.code {
   gap: 4px;
   font-size: 0.8125rem;
 }
+
+.alert-rule {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-sm);
+}

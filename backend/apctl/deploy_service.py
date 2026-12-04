@@ -64,6 +64,11 @@ def build_deploy_document(cfg: RootConfig, group: Group, host: Host) -> dict:
     doc["mgmt_vlan"] = host.mgmt_vlan
     doc["dumb_ap"] = 1 if host.dumb_ap else 0
     doc["rollback_secs"] = ROLLBACK_SECS
+    # Remote syslog target for the AP's own log (empty host = leave it alone).
+    ap_log = cfg.observability.ap_syslog
+    doc["log_ip"] = ap_log.host
+    doc["log_port"] = ap_log.port
+    doc["log_proto"] = ap_log.proto
 
     used_vlans: dict[str, Vlan] = {}
     for wid in group.wifi:

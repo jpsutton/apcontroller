@@ -63,6 +63,9 @@ class Telemetry:
     def __init__(self, history: History, settings: HistorySettings | None = None) -> None:
         self.history = history
         self.settings = settings or HistorySettings()
+        # Called with every recorded event (alerts subscribe here). A listener
+        # must not raise: one is logged and the others still run.
+        self.listeners: list[Any] = []
         self._rows: dict[str, dict[str, dict[str, Any]]] = {}
         self._seen_at: dict[str, int] = {}
         self._down_at: dict[str, int] = {}
@@ -91,13 +94,24 @@ class Telemetry:
     def event(self, kind: str, message: str = "", *, host: str = "", mac: str = "", severity: str = "info",
               data: dict[str, Any] | None = None, ts: float | None = None) -> None:
         """Record a controller event (deploy, flash, config save, ...)."""
+        at = int(ts if ts is not None else time.time())
         try:
-            self.history.add_event(
-                int(ts if ts is not None else time.time()), kind, severity=severity,
-                host=host, mac=mac, message=message, data=data,
+            eid = self.history.add_event(
+                at, kind, severity=severity, host=host, mac=mac, message=message, data=data,
             )
         except Exception:
             log.exception("history: event %s failed", kind)
+            return
+        record = {
+            "id": eid, "ts": at, "kind": kind, "severity": severity,
+            "host": host, "mac": mac, "message": message, "data": data,
+        }
+        log.info("event %s%s: %s", kind, f" ({host})" if host else "", message)
+        for fn in self.listeners:
+            try:
+                fn(record)
+            except Exception:
+                log.exception("history: event listener failed for %s", kind)
 
     def maintenance(self, now: float | None = None) -> None:
         try:
@@ -116,14 +130,12 @@ class Telemetry:
             self._down_at[host.id] = now
         transition = self.history.set_ap_state(host.id, ok, now)
         if transition == "down":
-            self.history.add_event(
-                now, "ap_down", severity="warning", host=host.id,
-                message=f"{host.name or host.id} is unreachable{f': {error}' if error else ''}",
+            self.event(
+                "ap_down", f"{host.name or host.id} is unreachable{f': {error}' if error else ''}",
+                host=host.id, severity="warning", ts=now,
             )
         elif transition == "up":
-            self.history.add_event(
-                now, "ap_up", host=host.id, message=f"{host.name or host.id} is reachable again",
-            )
+            self.event("ap_up", f"{host.name or host.id} is reachable again", host=host.id, ts=now)
 
     def _ntp(self, host: Host, now: int) -> None:
         state = poll_service._read_json(poll_service.ntp_state_path(self.history.path.parent, host))
@@ -135,17 +147,18 @@ class Telemetry:
             return
         self._last_ntp[host.id] = key
         if result not in ("changed", "unchanged"):
-            self.history.add_event(
-                now, "ntp_failed", severity="warning", host=host.id,
-                message=f"{host.name or host.id}: NTP setup failed ({str(state.get('detail', result))[:120]})",
+            self.event(
+                "ntp_failed",
+                f"{host.name or host.id}: NTP setup failed ({str(state.get('detail', result))[:120]})",
+                host=host.id, severity="warning", ts=now,
             )
 
     def _snapshot(self, host: Host, status: dict[str, Any], now: int) -> None:
         # AP gauges.
         uptime = int(status.get("uptime") or 0)
         if uptime and host.id in self._uptime and uptime < self._uptime[host.id]:
-            self.history.add_event(
-                now, "ap_reboot", host=host.id, message=f"{host.name or host.id} rebooted",
+            self.event(
+                "ap_reboot", f"{host.name or host.id} rebooted", host=host.id, ts=now,
                 data={"uptime": uptime, "was": self._uptime[host.id]},
             )
         if uptime:
@@ -180,10 +193,9 @@ class Telemetry:
             is_new = self.history.client(mac) is None
             self.history.upsert_client(now, host.id, c)
             if is_new:
-                self.history.add_event(
-                    now, "new_client", mac=mac,
-                    message=f"New client {c.get('name') or mac} on {host.name or host.id}",
-                    data={"ip": c.get("ipaddr", ""), "ssid": c.get("ssid", "")},
+                self.event(
+                    "new_client", f"New client {c.get('name') or mac} on {host.name or host.id}",
+                    mac=mac, ts=now, data={"ip": c.get("ipaddr", ""), "ssid": c.get("ssid", "")},
                 )
         self._rows[host.id] = best
         self._seen_at[host.id] = now
@@ -218,8 +230,7 @@ class Telemetry:
                 self.history.record_roam(now, mac, s, c)
                 self.history.close_session(now, s["id"])
                 self.history.open_session(now, mac, c["host"], c)
-                self.history.add_event(
-                    now, "client_roam", mac=mac,
-                    message=f"{c.get('name') or mac} roamed {s['host']} -> {c['host']}",
-                    data={"from": s["host"], "to": c["host"]},
+                self.event(
+                    "client_roam", f"{c.get('name') or mac} roamed {s['host']} -> {c['host']}",
+                    mac=mac, ts=now, data={"from": s["host"], "to": c["host"]},
                 )

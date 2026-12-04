@@ -32,6 +32,13 @@ class Settings(BaseSettings):
     api_key: str | None = None
     """If set, require X-API-Key header matching this value for mutating and sensitive routes."""
 
+    metrics_token: str | None = None
+    """If set, /metrics also accepts `Authorization: Bearer <token>` (for
+    Prometheus scraping without exposing the API key)."""
+
+    metrics_clients: bool = False
+    """Include per-client series in /metrics (off: one series per AP only)."""
+
     host: str = "127.0.0.1"
     """Bind address. Defaults to loopback; a non-loopback bind requires api_key
     (see resolve_bind) unless allow_insecure_bind is set."""

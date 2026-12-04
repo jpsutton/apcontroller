@@ -436,8 +436,31 @@ json_get_var mgmt_vlan mgmt_vlan
 json_get_var dumb_ap dumb_ap
 json_get_var rollback_secs rollback_secs
 json_get_var band_steering band_steering
+json_get_var log_ip log_ip
+json_get_var log_port log_port
+json_get_var log_proto log_proto
 [ -n "$mgmt_vlan" ] || mgmt_vlan=1
 [ -n "$rollback_secs" ] || rollback_secs=180
+
+# Remote syslog for the AP's own log, when the controller sets a target.
+LOG_IP_NOW=$(uci -q get system.@system[0].log_ip)
+if [ -n "$log_ip" ]; then
+	if [ "$LOG_IP_NOW" != "$log_ip" ] ||
+		[ "$(uci -q get system.@system[0].log_port)" != "${log_port:-514}" ] ||
+		[ "$(uci -q get system.@system[0].log_proto)" != "${log_proto:-udp}" ]; then
+		uci set system.@system[0].log_ip="$log_ip"
+		uci set system.@system[0].log_port="${log_port:-514}"
+		uci set system.@system[0].log_proto="${log_proto:-udp}"
+		uci commit system
+		/etc/init.d/log restart 2>/dev/null
+	fi
+elif [ -n "$LOG_IP_NOW" ]; then
+	uci -q delete system.@system[0].log_ip
+	uci -q delete system.@system[0].log_port
+	uci -q delete system.@system[0].log_proto
+	uci commit system
+	/etc/init.d/log restart 2>/dev/null
+fi
 
 if [ "${band_steering:-0}" -eq 1 ]; then
 	ensure_steering_pkgs

@@ -1,9 +1,19 @@
 import { useCallback, useEffect, useState } from "react";
-import { apiGet, apiGetText } from "../api";
+import { apiGet, apiGetText, apiPostJson } from "../api";
 import { CLIENT_COLUMNS, DEVICE_COLUMNS } from "../columns";
 import { useData } from "../data";
-import type { GlobalSection, HistorySettings, NtpMode, NtpSettings, NtpStatus } from "../types";
-import { errMsg, Icon, Segmented, ToggleChip, useUi } from "../ui";
+import type {
+  AlertChannel,
+  AlertRule,
+  AlertsSettings,
+  GlobalSection,
+  HistorySettings,
+  NtpMode,
+  NtpSettings,
+  NtpStatus,
+  ObservabilitySettings,
+} from "../types";
+import { errMsg, Icon, Segmented, Switch, ToggleChip, useUi } from "../ui";
 
 const NTP_DEFAULTS: NtpSettings = {
   mode: "relay",
@@ -43,6 +53,33 @@ const HISTORY_DEFAULTS: HistorySettings = {
   rollup5m_days: 30,
   rollup1h_days: 365,
   client_grace_secs: 90,
+};
+
+const ALERT_CHANNELS: AlertChannel[] = ["webhook", "ntfy", "email"];
+
+// Rule metadata: label, help and the meaning of its threshold, if any.
+const RULES: { key: string; label: string; help: string; threshold?: { label: string; unit: string; max: number } }[] = [
+  { key: "ap_offline", label: "Access point offline", help: "An AP has not answered for a while.", threshold: { label: "After", unit: "minutes", max: 1440 } },
+  { key: "ap_flapping", label: "Access point flapping", help: "An AP keeps dropping.", threshold: { label: "After", unit: "downs per hour", max: 60 } },
+  { key: "ap_reboot", label: "Access point rebooted", help: "Uptime went down." },
+  { key: "deploy_failed", label: "Deploy failed", help: "A group deploy had errors." },
+  { key: "flash_failed", label: "Firmware flash failed", help: "A sysupgrade did not complete." },
+  { key: "new_client", label: "New client", help: "A MAC was seen for the first time (noisy)." },
+  { key: "ntp_failed", label: "NTP setup failed", help: "The AP could not be pointed at the time server." },
+  { key: "clock_skew", label: "Clock skew", help: "An AP clock is far from the controller's.", threshold: { label: "More than", unit: "seconds", max: 86400 } },
+];
+
+const ALERTS_DEFAULTS: AlertsSettings = {
+  enabled: true,
+  webhook: { url: "", header: "" },
+  ntfy: { url: "https://ntfy.sh", topic: "", token: "" },
+  email: { host: "", port: 587, starttls: true, username: "", password: "", from: "", to: [] },
+  rules: Object.fromEntries(RULES.map((r) => [r.key, { enabled: ["ap_offline", "ap_flapping", "ap_reboot", "deploy_failed", "flash_failed", "ntp_failed"].includes(r.key), channels: ["webhook"], cooldown: 900, threshold: r.key === "ap_offline" ? 5 : r.key === "ap_flapping" ? 3 : r.key === "clock_skew" ? 60 : 0 }])),
+};
+
+const OBS_DEFAULTS: ObservabilitySettings = {
+  syslog: { host: "", port: 514, proto: "udp" },
+  ap_syslog: { host: "", port: 514, proto: "udp" },
 };
 
 function TimeStatus({ ntp }: { ntp: NtpSettings }) {
@@ -113,6 +150,10 @@ export default function SettingsPage() {
   const [ntp, setNtp] = useState<NtpSettings>(savedNtp);
   const savedHistory = cfg.history ?? HISTORY_DEFAULTS;
   const [hist, setHist] = useState<HistorySettings>(savedHistory);
+  const savedAlerts = cfg.alerts ?? ALERTS_DEFAULTS;
+  const [alerts, setAlerts] = useState<AlertsSettings>(savedAlerts);
+  const savedObs = cfg.observability ?? OBS_DEFAULTS;
+  const [obs, setObs] = useState<ObservabilitySettings>(savedObs);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -120,13 +161,17 @@ export default function SettingsPage() {
     setScript(cfg.additional_script);
     setNtp(cfg.ntp ?? NTP_DEFAULTS);
     setHist(cfg.history ?? HISTORY_DEFAULTS);
+    setAlerts(cfg.alerts ?? ALERTS_DEFAULTS);
+    setObs(cfg.observability ?? OBS_DEFAULTS);
   }, [cfg]);
 
   const dirty =
     JSON.stringify(g) !== JSON.stringify(cfg.global) ||
     script !== cfg.additional_script ||
     JSON.stringify(ntp) !== JSON.stringify(savedNtp) ||
-    JSON.stringify(hist) !== JSON.stringify(savedHistory);
+    JSON.stringify(hist) !== JSON.stringify(savedHistory) ||
+    JSON.stringify(alerts) !== JSON.stringify(savedAlerts) ||
+    JSON.stringify(obs) !== JSON.stringify(savedObs);
   const serves = ntp.mode === "relay" || ntp.mode === "local";
   const scriptGroups = cfg.groups.filter((x) => x.useadditionalscript).map((x) => x.name || x.id);
 
@@ -139,6 +184,25 @@ export default function SettingsPage() {
 
   const toggleCol = (key: "column" | "clientcolumn", c: string) =>
     setG((cur) => ({ ...cur, [key]: cur[key].includes(c) ? cur[key].filter((x) => x !== c) : [...cur[key], c] }));
+
+  const setRule = (key: string, patch: Partial<AlertRule>) =>
+    setAlerts((a) => ({ ...a, rules: { ...a.rules, [key]: { ...a.rules[key], ...patch } } }));
+
+  const toggleChannel = (key: string, ch: AlertChannel) =>
+    setAlerts((a) => {
+      const r = a.rules[key];
+      const channels = r.channels.includes(ch) ? r.channels.filter((x) => x !== ch) : [...r.channels, ch];
+      return { ...a, rules: { ...a.rules, [key]: { ...r, channels } } };
+    });
+
+  const testChannel = async (ch: AlertChannel) => {
+    try {
+      const r = await apiPostJson<{ ok: string[]; failed: string[] }>(`/api/v1/alerts/test?channel=${ch}`);
+      toast(r.ok.length ? `Test notification sent via ${ch}` : `Test notification failed via ${ch}`, r.ok.length ? "ok" : "error");
+    } catch (e) {
+      toast(errMsg(e), "error");
+    }
+  };
 
   return (
     <div className="page page-narrow">
@@ -281,6 +345,290 @@ export default function SettingsPage() {
               </span>
             </label>
           </div>
+        </div>
+      </section>
+
+      <section className="card card-pad section-split" aria-labelledby="alerts-h">
+        <div>
+          <h2 id="alerts-h">Notifications</h2>
+          <p>
+            Where alerts go: AP offline, flapping, reboots, failed deploys or flashes, new clients, NTP failures and
+            clock skew. Test buttons use the saved settings.
+          </p>
+        </div>
+        <div className="stack" style={{ gap: 14 }}>
+          <Switch
+            checked={alerts.enabled}
+            onChange={(v) => setAlerts({ ...alerts, enabled: v })}
+            label="Send alerts"
+            help="Events are recorded either way; this only stops notifications."
+          />
+          <div className="field-row">
+            <label className="field">
+              Webhook URL
+              <input
+                type="text"
+                className="mono"
+                placeholder="https://…"
+                value={alerts.webhook.url}
+                onChange={(e) => setAlerts({ ...alerts, webhook: { ...alerts.webhook, url: e.target.value.trim() } })}
+              />
+            </label>
+            <label className="field">
+              Webhook header
+              <input
+                type="text"
+                className="mono"
+                placeholder="Authorization: Bearer …"
+                value={alerts.webhook.header}
+                onChange={(e) => setAlerts({ ...alerts, webhook: { ...alerts.webhook, header: e.target.value } })}
+              />
+            </label>
+            <button type="button" className="btn btn-sm" onClick={() => void testChannel("webhook")}>
+              <Icon name="send" size={14} />
+              Send test
+            </button>
+          </div>
+          <div className="field-row">
+            <label className="field">
+              ntfy server
+              <input
+                type="text"
+                className="mono"
+                value={alerts.ntfy.url}
+                onChange={(e) => setAlerts({ ...alerts, ntfy: { ...alerts.ntfy, url: e.target.value.trim() } })}
+              />
+            </label>
+            <label className="field">
+              ntfy topic
+              <input
+                type="text"
+                className="mono"
+                value={alerts.ntfy.topic}
+                onChange={(e) => setAlerts({ ...alerts, ntfy: { ...alerts.ntfy, topic: e.target.value.trim() } })}
+              />
+            </label>
+            <label className="field">
+              ntfy token
+              <input
+                type="password"
+                value={alerts.ntfy.token}
+                placeholder="unchanged if empty"
+                onChange={(e) => setAlerts({ ...alerts, ntfy: { ...alerts.ntfy, token: e.target.value } })}
+              />
+            </label>
+            <button type="button" className="btn btn-sm" onClick={() => void testChannel("ntfy")}>
+              <Icon name="send" size={14} />
+              Send test
+            </button>
+          </div>
+          <div className="field-row">
+            <label className="field">
+              SMTP server
+              <input
+                type="text"
+                className="mono"
+                value={alerts.email.host}
+                onChange={(e) => setAlerts({ ...alerts, email: { ...alerts.email, host: e.target.value.trim() } })}
+              />
+            </label>
+            <label className="field">
+              Port
+              <input
+                type="number"
+                min={1}
+                max={65535}
+                value={alerts.email.port}
+                onChange={(e) => setAlerts({ ...alerts, email: { ...alerts.email, port: Number(e.target.value) || 587 } })}
+              />
+            </label>
+            <label className="field">
+              To
+              <input
+                type="text"
+                className="mono"
+                placeholder="a@example.com b@example.com"
+                value={alerts.email.to.join(" ")}
+                onChange={(e) => setAlerts({ ...alerts, email: { ...alerts.email, to: splitList(e.target.value) } })}
+              />
+            </label>
+            <button type="button" className="btn btn-sm" onClick={() => void testChannel("email")}>
+              <Icon name="send" size={14} />
+              Send test
+            </button>
+          </div>
+          <div className="field-row">
+            <label className="field">
+              SMTP user
+              <input
+                type="text"
+                value={alerts.email.username}
+                onChange={(e) => setAlerts({ ...alerts, email: { ...alerts.email, username: e.target.value } })}
+              />
+            </label>
+            <label className="field">
+              SMTP password
+              <input
+                type="password"
+                placeholder="unchanged if empty"
+                value={alerts.email.password}
+                onChange={(e) => setAlerts({ ...alerts, email: { ...alerts.email, password: e.target.value } })}
+              />
+            </label>
+            <label className="field">
+              From
+              <input
+                type="text"
+                className="mono"
+                value={alerts.email.from}
+                onChange={(e) => setAlerts({ ...alerts, email: { ...alerts.email, from: e.target.value.trim() } })}
+              />
+            </label>
+            <Switch
+              checked={alerts.email.starttls}
+              onChange={(v) => setAlerts({ ...alerts, email: { ...alerts.email, starttls: v } })}
+              label="STARTTLS"
+            />
+          </div>
+
+          <fieldset className="field">
+            <legend>Rules</legend>
+            <div className="stack" style={{ gap: 10 }}>
+              {RULES.map((r) => {
+                const rule = alerts.rules[r.key] ?? { enabled: false, channels: [], cooldown: 900, threshold: 0 };
+                return (
+                  <div key={r.key} className="alert-rule">
+                    <Switch
+                      checked={rule.enabled}
+                      onChange={(v) => setRule(r.key, { enabled: v })}
+                      label={r.label}
+                      help={r.help}
+                    />
+                    <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                      {ALERT_CHANNELS.map((ch) => (
+                        <ToggleChip key={ch} check on={rule.channels.includes(ch)} onToggle={() => toggleChannel(r.key, ch)}>
+                          {ch}
+                        </ToggleChip>
+                      ))}
+                      {r.threshold && (
+                        <label className="row" style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
+                          {r.threshold.label}
+                          <input
+                            className="input"
+                            type="number"
+                            min={0}
+                            max={r.threshold.max}
+                            style={{ width: 80, minHeight: 32 }}
+                            value={rule.threshold}
+                            onChange={(e) => setRule(r.key, { threshold: Math.max(0, Number(e.target.value) || 0) })}
+                          />
+                          {r.threshold.unit}
+                        </label>
+                      )}
+                      <label className="row" style={{ fontSize: "0.75rem", color: "var(--muted)" }}>
+                        Cooldown
+                        <input
+                          className="input"
+                          type="number"
+                          min={0}
+                          max={86400}
+                          style={{ width: 90, minHeight: 32 }}
+                          value={rule.cooldown}
+                          onChange={(e) => setRule(r.key, { cooldown: Math.max(0, Number(e.target.value) || 0) })}
+                        />
+                        s
+                      </label>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </fieldset>
+        </div>
+      </section>
+
+      <section className="card card-pad section-split" aria-labelledby="obs-h">
+        <div>
+          <h2 id="obs-h">Logging &amp; metrics</h2>
+          <p>
+            Forward the controller's event log to a syslog collector, and the APs' own logs to one too (applied by the
+            next deploy). Prometheus can scrape <span className="mono">/metrics</span>.
+          </p>
+        </div>
+        <div className="stack" style={{ gap: 14 }}>
+          <div className="field-row">
+            <label className="field">
+              Controller syslog
+              <input
+                type="text"
+                className="mono"
+                placeholder="collector address (empty: off)"
+                value={obs.syslog.host}
+                onChange={(e) => setObs({ ...obs, syslog: { ...obs.syslog, host: e.target.value.trim() } })}
+              />
+            </label>
+            <label className="field">
+              Port
+              <input
+                type="number"
+                min={1}
+                max={65535}
+                value={obs.syslog.port}
+                onChange={(e) => setObs({ ...obs, syslog: { ...obs.syslog, port: Number(e.target.value) || 514 } })}
+              />
+            </label>
+            <div className="field">
+              <span>Protocol</span>
+              <Segmented<"udp" | "tcp">
+                label="Controller syslog protocol"
+                value={obs.syslog.proto}
+                onChange={(proto) => setObs({ ...obs, syslog: { ...obs.syslog, proto } })}
+                options={[
+                  { value: "udp", label: "UDP" },
+                  { value: "tcp", label: "TCP" },
+                ]}
+              />
+            </div>
+          </div>
+          <div className="field-row">
+            <label className="field">
+              AP syslog
+              <input
+                type="text"
+                className="mono"
+                placeholder="collector address (empty: leave APs alone)"
+                value={obs.ap_syslog.host}
+                onChange={(e) => setObs({ ...obs, ap_syslog: { ...obs.ap_syslog, host: e.target.value.trim() } })}
+              />
+              <span className="hint">APs send their own log here; applied by the next deploy of a group with them.</span>
+            </label>
+            <label className="field">
+              Port
+              <input
+                type="number"
+                min={1}
+                max={65535}
+                value={obs.ap_syslog.port}
+                onChange={(e) => setObs({ ...obs, ap_syslog: { ...obs.ap_syslog, port: Number(e.target.value) || 514 } })}
+              />
+            </label>
+            <div className="field">
+              <span>Protocol</span>
+              <Segmented<"udp" | "tcp">
+                label="AP syslog protocol"
+                value={obs.ap_syslog.proto}
+                onChange={(proto) => setObs({ ...obs, ap_syslog: { ...obs.ap_syslog, proto } })}
+                options={[
+                  { value: "udp", label: "UDP" },
+                  { value: "tcp", label: "TCP" },
+                ]}
+              />
+            </div>
+          </div>
+          <span className="hint">
+            Metrics are open on loopback. When the API key is set, scrape with <span className="mono">X-API-Key</span>, or set{" "}
+            <span className="mono">APCTRL_METRICS_TOKEN</span> and use <span className="mono">Authorization: Bearer …</span>.
+          </span>
         </div>
       </section>
 
@@ -464,6 +812,8 @@ export default function SettingsPage() {
             setScript(cfg.additional_script);
             setNtp(savedNtp);
             setHist(savedHistory);
+            setAlerts(savedAlerts);
+            setObs(savedObs);
           }}
         >
           Discard
@@ -474,7 +824,10 @@ export default function SettingsPage() {
           disabled={!dirty || busy}
           onClick={async () => {
             setBusy(true);
-            await save({ ...cfg, global: g, additional_script: script, ntp, history: hist }, "Settings saved");
+            await save(
+              { ...cfg, global: g, additional_script: script, ntp, history: hist, alerts, observability: obs },
+              "Settings saved",
+            );
             setBusy(false);
           }}
         >

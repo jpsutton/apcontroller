@@ -25,6 +25,67 @@
         }
       }
     },
+    "/metrics": {
+      "get": {
+        "summary": "Metrics",
+        "description": "Prometheus exposition. Authorized by the API key or the metrics token.",
+        "operationId": "metrics_metrics_get",
+        "parameters": [
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/status": {
       "get": {
         "summary": "Api Status",
@@ -334,6 +395,65 @@
                   "type": "object",
                   "additionalProperties": true,
                   "title": "Response Api Ntp Api V1 Ntp Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/alerts/test": {
+      "post": {
+        "summary": "Api Alerts Test",
+        "description": "Send one test notification through a configured channel.",
+        "operationId": "api_alerts_test_api_v1_alerts_test_post",
+        "parameters": [
+          {
+            "name": "channel",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "default": "webhook",
+              "title": "Channel"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Api Alerts Test Api V1 Alerts Test Post"
                 }
               }
             }
@@ -1351,6 +1471,135 @@
   },
   "components": {
     "schemas": {
+      "AlertRule": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "channels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Channels"
+          },
+          "cooldown": {
+            "type": "integer",
+            "maximum": 86400.0,
+            "minimum": 0.0,
+            "title": "Cooldown",
+            "default": 900
+          },
+          "threshold": {
+            "type": "integer",
+            "maximum": 86400.0,
+            "minimum": 0.0,
+            "title": "Threshold",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "AlertRule"
+      },
+      "AlertsSettings": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "webhook": {
+            "$ref": "#/components/schemas/WebhookChannel"
+          },
+          "ntfy": {
+            "$ref": "#/components/schemas/NtfyChannel"
+          },
+          "email": {
+            "$ref": "#/components/schemas/EmailChannel"
+          },
+          "rules": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AlertRule"
+            },
+            "type": "object",
+            "title": "Rules"
+          }
+        },
+        "type": "object",
+        "title": "AlertsSettings",
+        "description": "Notifications: channels, and per-rule switches, thresholds and cooldowns."
+      },
+      "ApSyslog": {
+        "properties": {
+          "host": {
+            "type": "string",
+            "title": "Host",
+            "default": ""
+          },
+          "port": {
+            "type": "integer",
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "default": 514
+          },
+          "proto": {
+            "type": "string",
+            "title": "Proto",
+            "default": "udp"
+          }
+        },
+        "type": "object",
+        "title": "ApSyslog",
+        "description": "Remote syslog target pushed to the APs (empty host = leave them alone)."
+      },
+      "EmailChannel": {
+        "properties": {
+          "host": {
+            "type": "string",
+            "title": "Host",
+            "default": ""
+          },
+          "port": {
+            "type": "integer",
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "default": 587
+          },
+          "starttls": {
+            "type": "boolean",
+            "title": "Starttls",
+            "default": true
+          },
+          "username": {
+            "type": "string",
+            "title": "Username",
+            "default": ""
+          },
+          "password": {
+            "type": "string",
+            "title": "Password",
+            "default": ""
+          },
+          "from": {
+            "type": "string",
+            "title": "From",
+            "default": ""
+          },
+          "to": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "To"
+          }
+        },
+        "type": "object",
+        "title": "EmailChannel"
+      },
       "GlobalSection": {
         "properties": {
           "interval": {
@@ -1569,6 +1818,27 @@
         ],
         "title": "Host"
       },
+      "NtfyChannel": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "default": "https://ntfy.sh"
+          },
+          "topic": {
+            "type": "string",
+            "title": "Topic",
+            "default": ""
+          },
+          "token": {
+            "type": "string",
+            "title": "Token",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "NtfyChannel"
+      },
       "NtpSettings": {
         "properties": {
           "mode": {
@@ -1621,6 +1891,18 @@
         "title": "NtpSettings",
         "description": "Time service for the managed APs.\n\nrelay    -- the controller syncs to ``upstream`` and serves that time\n            (chronyd -x: it never sets the host clock). Default.\nlocal    -- the controller serves its own clock with no upstream, at a\n            high stratum (air-gapped sites whose host has its own source).\nexternal -- the controller serves nothing; APs use ``servers``.\noff      -- APs are left alone (an AP this controller configured before is\n            returned to OpenWrt's default servers once)."
       },
+      "ObservabilitySettings": {
+        "properties": {
+          "syslog": {
+            "$ref": "#/components/schemas/SyslogTarget"
+          },
+          "ap_syslog": {
+            "$ref": "#/components/schemas/ApSyslog"
+          }
+        },
+        "type": "object",
+        "title": "ObservabilitySettings"
+      },
       "RootConfig": {
         "properties": {
           "global": {
@@ -1664,6 +1946,12 @@
           },
           "history": {
             "$ref": "#/components/schemas/HistorySettings"
+          },
+          "alerts": {
+            "$ref": "#/components/schemas/AlertsSettings"
+          },
+          "observability": {
+            "$ref": "#/components/schemas/ObservabilitySettings"
           }
         },
         "type": "object",
@@ -1684,6 +1972,30 @@
         },
         "type": "object",
         "title": "ScriptRunResult"
+      },
+      "SyslogTarget": {
+        "properties": {
+          "host": {
+            "type": "string",
+            "title": "Host",
+            "default": ""
+          },
+          "port": {
+            "type": "integer",
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "default": 514
+          },
+          "proto": {
+            "type": "string",
+            "title": "Proto",
+            "default": "udp"
+          }
+        },
+        "type": "object",
+        "title": "SyslogTarget",
+        "description": "Where the controller sends its event log (empty host = not forwarded)."
       },
       "UciImportBody": {
         "properties": {
@@ -1768,6 +2080,22 @@
           "vlan_id"
         ],
         "title": "Vlan"
+      },
+      "WebhookChannel": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "default": ""
+          },
+          "header": {
+            "type": "string",
+            "title": "Header",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "WebhookChannel"
       },
       "Wifi": {
         "properties": {

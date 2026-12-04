@@ -319,6 +319,195 @@ class HistorySettings(BaseModel):
     client_grace_secs: int = Field(90, ge=10, le=3600)
 
 
+ALERT_CHANNELS = ("webhook", "ntfy", "email")
+ALERT_KINDS = (
+    "ap_offline",
+    "ap_flapping",
+    "ap_reboot",
+    "deploy_failed",
+    "flash_failed",
+    "new_client",
+    "ntp_failed",
+    "clock_skew",
+)
+
+# rule kind -> (enabled, threshold, channels). Threshold: minutes for
+# ap_offline, down-transitions for ap_flapping, seconds for clock_skew,
+# unused otherwise.
+_ALERT_DEFAULTS: dict[str, tuple[bool, int, list[str]]] = {
+    "ap_offline": (True, 5, ["webhook"]),
+    "ap_flapping": (True, 3, ["webhook"]),
+    "ap_reboot": (True, 0, ["webhook"]),
+    "deploy_failed": (True, 0, ["webhook"]),
+    "flash_failed": (True, 0, ["webhook"]),
+    "new_client": (False, 0, ["webhook"]),
+    "ntp_failed": (True, 0, ["webhook"]),
+    "clock_skew": (False, 60, ["webhook"]),
+}
+
+
+def _http_url(v: str) -> str:
+    v = v.strip()
+    if v and not (v.startswith("http://") or v.startswith("https://")):
+        raise ValueError("must be an http(s) URL")
+    return v
+
+
+class WebhookChannel(BaseModel):
+    url: str = ""
+    # Sent verbatim with the request, e.g. "Authorization: Bearer abc".
+    header: str = ""
+
+    @field_validator("url")
+    @classmethod
+    def _v_url(cls, v: str) -> str:
+        return _http_url(v)
+
+    @field_validator("header")
+    @classmethod
+    def _v_header(cls, v: str) -> str:
+        return text_field(v, field="webhook header", maxlen=256)
+
+
+class NtfyChannel(BaseModel):
+    url: str = "https://ntfy.sh"
+    topic: str = ""
+    token: str = ""
+
+    @field_validator("url")
+    @classmethod
+    def _v_url(cls, v: str) -> str:
+        return _http_url(v)
+
+    @field_validator("topic")
+    @classmethod
+    def _v_topic(cls, v: str) -> str:
+        return safe_ident(v, field="ntfy topic", maxlen=64, allow_empty=True)
+
+    @field_validator("token")
+    @classmethod
+    def _v_token(cls, v: str) -> str:
+        return text_field(v, field="ntfy token", maxlen=256)
+
+
+class EmailChannel(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    host: str = ""
+    port: int = Field(587, ge=1, le=65535)
+    starttls: bool = True
+    username: str = ""
+    password: str = ""
+    from_addr: str = Field("", alias="from")
+    to: list[str] = Field(default_factory=list)
+
+    @field_validator("host")
+    @classmethod
+    def _v_host(cls, v: str) -> str:
+        return host_or_ip(v, field="SMTP host")
+
+    @field_validator("username", "password", "from_addr")
+    @classmethod
+    def _v_text(cls, v: str) -> str:
+        return text_field(v, field="email field", maxlen=256)
+
+    @field_validator("to")
+    @classmethod
+    def _v_to(cls, v: list[str]) -> list[str]:
+        if len(v) > 8:
+            raise ValueError("at most 8 recipients")
+        return [text_field(x, field="email recipient", maxlen=254) for x in v]
+
+
+class AlertRule(BaseModel):
+    enabled: bool = True
+    channels: list[str] = Field(default_factory=lambda: ["webhook"])
+    # Seconds before the same condition may notify again.
+    cooldown: int = Field(900, ge=0, le=86400)
+    # Rule-specific: minutes offline, flap count, skew seconds.
+    threshold: int = Field(0, ge=0, le=86400)
+
+    @field_validator("channels")
+    @classmethod
+    def _v_channels(cls, v: list[str]) -> list[str]:
+        bad = [c for c in v if c not in ALERT_CHANNELS]
+        if bad:
+            raise ValueError(f"unknown alert channel(s): {', '.join(bad)}")
+        return v
+
+
+def _default_rules() -> dict[str, AlertRule]:
+    return {
+        kind: AlertRule(enabled=enabled, threshold=threshold, channels=list(channels))
+        for kind, (enabled, threshold, channels) in _ALERT_DEFAULTS.items()
+    }
+
+
+class AlertsSettings(BaseModel):
+    """Notifications: channels, and per-rule switches, thresholds and cooldowns."""
+
+    enabled: bool = True
+    webhook: WebhookChannel = Field(default_factory=WebhookChannel)
+    ntfy: NtfyChannel = Field(default_factory=NtfyChannel)
+    email: EmailChannel = Field(default_factory=EmailChannel)
+    rules: dict[str, AlertRule] = Field(default_factory=_default_rules)
+
+    @model_validator(mode="after")
+    def _fill_rules(self) -> "AlertsSettings":
+        unknown = [k for k in self.rules if k not in ALERT_KINDS]
+        if unknown:
+            raise ValueError(f"unknown alert rule(s): {', '.join(unknown)}")
+        defaults = _default_rules()
+        for kind in ALERT_KINDS:
+            self.rules.setdefault(kind, defaults[kind])
+        return self
+
+
+class SyslogTarget(BaseModel):
+    """Where the controller sends its event log (empty host = not forwarded)."""
+
+    host: str = ""
+    port: int = Field(514, ge=1, le=65535)
+    proto: str = "udp"
+
+    @field_validator("host")
+    @classmethod
+    def _v_host(cls, v: str) -> str:
+        return host_or_ip(v, field="syslog host")
+
+    @field_validator("proto")
+    @classmethod
+    def _v_proto(cls, v: str) -> str:
+        if v not in ("udp", "tcp"):
+            raise ValueError("proto must be udp or tcp")
+        return v
+
+
+class ApSyslog(BaseModel):
+    """Remote syslog target pushed to the APs (empty host = leave them alone)."""
+
+    host: str = ""
+    port: int = Field(514, ge=1, le=65535)
+    proto: str = "udp"
+
+    @field_validator("host")
+    @classmethod
+    def _v_host(cls, v: str) -> str:
+        return host_or_ip(v, field="AP syslog host")
+
+    @field_validator("proto")
+    @classmethod
+    def _v_proto(cls, v: str) -> str:
+        if v not in ("udp", "tcp"):
+            raise ValueError("proto must be udp or tcp")
+        return v
+
+
+class ObservabilitySettings(BaseModel):
+    syslog: SyslogTarget = Field(default_factory=SyslogTarget)
+    ap_syslog: ApSyslog = Field(default_factory=ApSyslog)
+
+
 class RootConfig(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
@@ -330,3 +519,5 @@ class RootConfig(BaseModel):
     additional_script: str = ""
     ntp: NtpSettings = Field(default_factory=NtpSettings)
     history: HistorySettings = Field(default_factory=HistorySettings)
+    alerts: AlertsSettings = Field(default_factory=AlertsSettings)
+    observability: ObservabilitySettings = Field(default_factory=ObservabilitySettings)
