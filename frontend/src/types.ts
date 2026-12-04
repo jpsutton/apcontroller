@@ -6,6 +6,15 @@ export interface GlobalSection {
   column: string[];
   clientcolumn: string[];
   columns_rev?: number;
+  /** POSIX TZ for the APs (Wi-Fi schedules run in AP local time). */
+  timezone?: string;
+}
+
+/** One on-window of an SSID schedule; days are 0 (Sunday) to 6. */
+export interface ScheduleWindow {
+  days: number[];
+  start: string;
+  end: string;
 }
 
 export interface Host {
@@ -47,6 +56,8 @@ export interface Wifi {
   /** "off", or "allow": only allowed_macs may associate. */
   mac_acl?: "off" | "allow";
   allowed_macs?: string[];
+  /** When the SSID is on; empty means always. */
+  schedule?: ScheduleWindow[];
 }
 
 /** Controller-side client entry: alias, note and block flag. */

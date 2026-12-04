@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ipaddress
+import re
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -51,6 +52,16 @@ class GlobalSection(BaseModel):
     # Bumped when a client column is added, so configs saved earlier show it
     # once. Each later save keeps the user's choice.
     columns_rev: int = 0
+    # POSIX TZ for the APs (cron schedules run in the AP's local time), e.g.
+    # "CET-1CEST,M3.5.0,M10.5.0/3". Empty keeps the AP's own setting.
+    timezone: str = ""
+
+    @field_validator("timezone")
+    @classmethod
+    def _v_timezone(cls, v: str) -> str:
+        if len(v) > 64 or not re.fullmatch(r"[A-Za-z0-9+\-:,./<>]*", v):
+            raise ValueError("timezone must be a POSIX TZ string like CET-1CEST,M3.5.0,M10.5.0/3")
+        return v
 
     @model_validator(mode="after")
     def _add_new_columns(self) -> "GlobalSection":
@@ -159,6 +170,41 @@ class Vlan(BaseModel):
         return text_field(v, field="vlan name", maxlen=128)
 
 
+class ScheduleWindow(BaseModel):
+    """When an SSID is on: a local-time window on the given weekdays.
+
+    Days are cron-style (0 = Sunday). Windows do not cross midnight
+    (``end`` must be after ``start``); for an overnight window add one
+    window ending at 23:59 and another starting at 00:00.
+    """
+
+    days: list[int] = Field(default_factory=lambda: [0, 1, 2, 3, 4, 5, 6])
+    start: str = "08:00"
+    end: str = "18:00"
+
+    @field_validator("days")
+    @classmethod
+    def _v_days(cls, v: list[int]) -> list[int]:
+        if not v:
+            raise ValueError("a window needs at least one day")
+        if any(d < 0 or d > 6 for d in v):
+            raise ValueError("days are 0 (Sunday) to 6 (Saturday)")
+        return sorted(set(v))
+
+    @field_validator("start", "end")
+    @classmethod
+    def _v_time(cls, v: str) -> str:
+        if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", v or ""):
+            raise ValueError("time must be HH:MM (00:00-23:59)")
+        return v
+
+    @model_validator(mode="after")
+    def _v_order(self) -> "ScheduleWindow":
+        if self.end <= self.start:
+            raise ValueError("end must be after start (windows do not cross midnight)")
+        return self
+
+
 class Wifi(BaseModel):
     id: str
     name: str = ""
@@ -180,6 +226,9 @@ class Wifi(BaseModel):
     # Blocked clients (RootConfig.clients) are a deny list on every SSID.
     mac_acl: str = "off"
     allowed_macs: list[str] = Field(default_factory=list)
+    # When this SSID is on (empty: always). Applied on the APs by cron, so it
+    # keeps working when the controller is down.
+    schedule: list[ScheduleWindow] = Field(default_factory=list)
 
     @field_validator("id", "network")
     @classmethod
@@ -233,6 +282,17 @@ class Wifi(BaseModel):
         if len(v) > MAX_MAC_LIST:
             raise ValueError(f"at most {MAX_MAC_LIST} allowed MACs")
         return [mac_address(x, field="allowed mac") for x in v]
+
+    @field_validator("schedule")
+    @classmethod
+    def _v_schedule(cls, v: list[ScheduleWindow]) -> list[ScheduleWindow]:
+        if len(v) > 14:
+            raise ValueError("at most 14 schedule windows")
+        for i, a in enumerate(v):
+            for b in v[i + 1:]:
+                if set(a.days) & set(b.days) and a.start < b.end and b.start < a.end:
+                    raise ValueError(f"schedule windows overlap: {a.start}-{a.end} and {b.start}-{b.end}")
+        return v
 
 
 class Group(BaseModel):

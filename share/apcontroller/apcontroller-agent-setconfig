@@ -441,8 +441,47 @@ json_get_var band_steering band_steering
 json_get_var log_ip log_ip
 json_get_var log_port log_port
 json_get_var log_proto log_proto
+json_get_var timezone timezone
 [ -n "$mgmt_vlan" ] || mgmt_vlan=1
 [ -n "$rollback_secs" ] || rollback_secs=180
+
+# Wi-Fi schedule: the AP's cron applies it every minute (see apctl-wifi-schedule).
+SCHED_CONF=/etc/apctl-schedule.conf
+CRON_TAG=apctl-schedule
+: > "$SCHED_CONF"
+if [ -n "$timezone" ]; then
+	printf '%s\n' "$timezone" > /etc/apctl-tz
+else
+	rm -f /etc/apctl-tz
+fi
+
+function apply_schedule_cron() {
+	if [ -s "$SCHED_CONF" ]; then
+		if [ -f /tmp/apctl-wifi-schedule ]; then
+			mkdir -p /usr/libexec
+			cp /tmp/apctl-wifi-schedule /usr/libexec/apctl-wifi-schedule
+			chmod 755 /usr/libexec/apctl-wifi-schedule
+		fi
+		[ -x /usr/libexec/apctl-wifi-schedule ] || return 0
+		mkdir -p /etc/crontabs
+		touch /etc/crontabs/root
+		grep -v "$CRON_TAG" /etc/crontabs/root > /tmp/apctl-crontab || true
+		echo "* * * * * /usr/libexec/apctl-wifi-schedule # $CRON_TAG" >> /tmp/apctl-crontab
+		mv /tmp/apctl-crontab /etc/crontabs/root
+		chmod 600 /etc/crontabs/root
+		/etc/init.d/cron enable 2>/dev/null
+		/etc/init.d/cron restart 2>/dev/null
+	else
+		rm -f /usr/libexec/apctl-wifi-schedule
+		if [ -f /etc/crontabs/root ] && grep -q "$CRON_TAG" /etc/crontabs/root; then
+			grep -v "$CRON_TAG" /etc/crontabs/root > /tmp/apctl-crontab || true
+			mv /tmp/apctl-crontab /etc/crontabs/root
+			chmod 600 /etc/crontabs/root
+			/etc/init.d/cron restart 2>/dev/null
+		fi
+	fi
+	rm -f /tmp/apctl-wifi-schedule
+}
 
 # Remote syslog for the AP's own log, when the controller sets a target.
 LOG_IP_NOW=$(uci -q get system.@system[0].log_ip)
@@ -524,6 +563,20 @@ IDX=1
 while json_is_a $IDX object; do
 	json_select $IDX
 	json_get_vars enabled band network ssid encryption key hidden isolate steering macfilter maclist
+
+	# Schedule windows for this SSID, one conf line each.
+	if json_select schedule >/dev/null 2>&1; then
+		WIDX=1
+		while json_is_a $WIDX object; do
+			json_select $WIDX
+			json_get_vars days start end
+			[ -n "$days" ] && [ -n "$start" ] && [ -n "$end" ] &&
+				printf '%s\t%s\t%s\t%s\n' "$ssid" "$days" "$start" "$end" >> "$SCHED_CONF"
+			json_select ..
+			WIDX=$((WIDX + 1))
+		done
+		json_select ..
+	fi
 	[ -n "$steering" ] || steering=0
 	usteer_ssid "$ssid" "$steering"
 
@@ -589,6 +642,9 @@ fi
 # usteer follows hostapd instances over ubus, so restarting it before the
 # wireless reload below is fine.
 usteer_apply
+
+# Install or remove the schedule cron line (before the reload below).
+apply_schedule_cron
 
 # Apply. When the bridge/VLAN config changed, the network restart can flap the
 # management link, so defer it to a detached runner (with a short delay) that

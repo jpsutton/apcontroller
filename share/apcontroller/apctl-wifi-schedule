@@ -1,0 +1,57 @@
+#!/bin/sh
+# Apply the Wi-Fi schedule written by apcontroller-agent-setconfig.
+#
+# /etc/apctl-schedule.conf holds one line per window:
+#   <ssid>TAB<days>TAB<start>TAB<end>
+# with days as cron day numbers (0 = Sunday) and times HH:MM. /etc/apctl-tz
+# holds the POSIX timezone when the controller sets one.
+#
+# Runs from cron every minute: an SSID with at least one window is enabled
+# inside one and disabled outside them; an SSID with no line is left alone.
+# It runs on the AP, so the schedule keeps working when the controller is down.
+
+CONF=/etc/apctl-schedule.conf
+[ -s "$CONF" ] || exit 0
+
+[ -s /etc/apctl-tz ] && TZ="$(cat /etc/apctl-tz)" && export TZ
+
+NOW=$(date +%H%M)
+DOW=$(date +%w)
+CHANGED=0
+
+for SEC in $(uci show wireless | sed -n 's/^wireless\.\([^.=]*\)=wifi-iface$/\1/p'); do
+	SSID=$(uci -q get "wireless.$SEC.ssid")
+	ON=0
+	SEEN=0
+	while IFS="$(printf '\t')" read -r S DAYS START END; do
+		[ "$S" = "$SSID" ] || continue
+		SEEN=1
+		case ",$DAYS," in
+			*",$DOW,"*)
+				ST=$(echo "$START" | tr -d :)
+				EN=$(echo "$END" | tr -d :)
+				if [ "$NOW" -ge "$ST" ] && [ "$NOW" -lt "$EN" ]; then
+					ON=1
+				fi
+				;;
+		esac
+	done < "$CONF"
+	[ "$SEEN" -eq 1 ] || continue
+
+	if [ "$ON" -eq 1 ]; then
+		if [ "$(uci -q get "wireless.$SEC.disabled")" = "1" ]; then
+			uci -q delete "wireless.$SEC.disabled"
+			CHANGED=1
+		fi
+	else
+		if [ "$(uci -q get "wireless.$SEC.disabled")" != "1" ]; then
+			uci set "wireless.$SEC.disabled=1"
+			CHANGED=1
+		fi
+	fi
+done
+
+if [ "$CHANGED" -eq 1 ]; then
+	uci commit wireless
+	wifi reload
+fi

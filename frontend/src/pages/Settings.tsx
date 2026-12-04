@@ -726,6 +726,19 @@ export default function SettingsPage() {
               <span className="hint">host or host:port, space-separated.</span>
             </label>
           )}
+          <label className="field">
+            AP timezone
+            <input
+              type="text"
+              className="mono"
+              placeholder="e.g. CET-1CEST,M3.5.0,M10.5.0/3"
+              value={g.timezone ?? ""}
+              onChange={(e) => setG({ ...g, timezone: e.target.value.trim() })}
+            />
+            <span className="hint">
+              POSIX TZ for the APs. Wi-Fi schedules run in this local time. Empty keeps each AP's own setting.
+            </span>
+          </label>
         </div>
       </section>
 

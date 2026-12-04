@@ -64,6 +64,7 @@ def build_deploy_document(cfg: RootConfig, group: Group, host: Host) -> dict:
     doc["mgmt_vlan"] = host.mgmt_vlan
     doc["dumb_ap"] = 1 if host.dumb_ap else 0
     doc["rollback_secs"] = ROLLBACK_SECS
+    doc["timezone"] = cfg.global_.timezone
     # Remote syslog target for the AP's own log (empty host = leave it alone).
     ap_log = cfg.observability.ap_syslog
     doc["log_ip"] = ap_log.host
@@ -104,6 +105,11 @@ def build_deploy_document(cfg: RootConfig, group: Group, host: Host) -> dict:
                     "network": network,
                     "macfilter": macfilter,
                     "maclist": " ".join(maclist),
+                    # days pre-joined for the shell: "0,1,2".
+                    "schedule": [
+                        {"days": ",".join(str(d) for d in win.days), "start": win.start, "end": win.end}
+                        for win in w.schedule
+                    ],
                 }
             )
 
@@ -220,6 +226,11 @@ async def deploy_group(
             await _up(user_script_local, "/tmp/apcontroller.user")
             if agent_as.is_file():
                 await _up(agent_as, "/tmp/apcontroller-agent-as")
+
+        # The schedule helper is installed by setconfig when an SSID has one.
+        schedule_script = bundle_path / "apctl-wifi-schedule"
+        if schedule_script.is_file():
+            await _up(schedule_script, "/tmp/apctl-wifi-schedule")
 
         rc1, _, _ = await _up(cmd_file, remote_cmd_file)
         if rc1 != 0:
