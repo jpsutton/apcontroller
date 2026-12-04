@@ -5,6 +5,7 @@ import json
 import time
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import hashlib
 import shlex
@@ -44,7 +45,9 @@ def poll_state_path(basepath: Path, host: Host) -> Path:
     return confine_path(basepath, f"{host.ipaddr}-{host.id}.poll")
 
 
-def _record_poll(basepath: Path, host: Host, now_ts: float, ok: bool, error: str = "") -> None:
+def _record_poll(
+    basepath: Path, host: Host, now_ts: float, ok: bool, error: str = "", telemetry: object | None = None
+) -> None:
     """Persist this attempt's outcome and its hourly reachability sample.
 
     The agent cache file only ever holds the last *successful* payload, so
@@ -59,6 +62,8 @@ def _record_poll(basepath: Path, host: Host, now_ts: float, ok: bool, error: str
     except OSError:
         pass
     _activity_append(basepath, host.ipaddr, now_ts, 1 if ok else 0)
+    if telemetry is not None:
+        telemetry.on_poll_result(host, ok, error, now_ts)  # type: ignore[attr-defined]
 
 
 def _per_host_timeout(ssh_cfg: SshConfig) -> float:
@@ -168,7 +173,15 @@ def bundle_files(bundle_path: Path) -> list[Path]:
     return [p for p in (bundle_path / COLLECTOR, agent, bundle_path / NTP_SETUP) if p.is_file()]
 
 
-def store_output(host: Host, out: str, *, basepath: Path, started: float, received_at: float) -> dict | None:
+def store_output(
+    host: Host,
+    out: str,
+    *,
+    basepath: Path,
+    started: float,
+    received_at: float,
+    telemetry: Any = None,
+) -> dict | None:
     """Parse one collector/agent output and update this AP's status cache.
 
     Returns the status dict, or None (and records a failed poll) when the
@@ -180,23 +193,25 @@ def store_output(host: Host, out: str, *, basepath: Path, started: float, receiv
     except (ValueError, RecursionError):
         doc = None
     if not isinstance(doc, dict):
-        _record_poll(basepath, host, started, False, "agent output is not a JSON object")
+        _record_poll(basepath, host, started, False, "agent output is not a JSON object", telemetry)
         return None
     if doc.get("format") == collect.FORMAT:
         status = collect.normalize(doc, received_at)
         if status is None:
-            _record_poll(basepath, host, started, False, "collector output is malformed")
+            _record_poll(basepath, host, started, False, "collector output is malformed", telemetry)
             return None
         _write_private(raw_path(basepath, host), text)
     else:
         status = doc  # legacy shell agent: already in the status shape
     _write_private(confine_path(basepath, f"{host.ipaddr}-{host.id}"), json.dumps(status))
-    _record_poll(basepath, host, started, True)
+    _record_poll(basepath, host, started, True, telemetry=telemetry)
     # Fold this AP's DHCP-snooped bindings into the controller-wide table.
     try:
         dhcp_bindings.merge(basepath, status, int(received_at))
     except (ValueError, OSError):
         pass
+    if telemetry is not None:
+        telemetry.on_snapshot(host, status, received_at)
     return status
 
 
@@ -229,6 +244,7 @@ async def poll_host(
     ssh_cfg: SshConfig,
     ntp_plan: tuple[str, list[str]] | None = None,
     ntp_key: str | None = None,
+    telemetry: Any = None,
 ) -> dict | None:
     """One-shot poll: upload the bundle, run the collector (or the legacy
     agent), store the result. Returns the status dict or None."""
@@ -239,16 +255,18 @@ async def poll_host(
     prev = _read_json(poll_state_path(basepath, host))
     rc, _, _ = await scp_upload(agent_paths, "/tmp/", cfg=ssh_cfg, **kw)
     if rc != 0:
-        _record_poll(basepath, host, now, False, f"agent upload failed (exit {rc})")
+        _record_poll(basepath, host, now, False, f"agent upload failed (exit {rc})", telemetry)
         return None
     remote = REMOTE_CMD if any(p.name == COLLECTOR for p in agent_paths) else f"/tmp/{LEGACY_AGENT}"
     code, out, _ = await ssh_exec(remote, cfg=ssh_cfg, **kw)
     received_at = time.time()
     if code != 0 or not out.strip():
         # Keep the last good payload; the poll record marks it as stale.
-        _record_poll(basepath, host, now, False, f"agent run failed (exit {code})")
+        _record_poll(basepath, host, now, False, f"agent run failed (exit {code})", telemetry)
         return None
-    status = store_output(host, out, basepath=basepath, started=now, received_at=received_at)
+    status = store_output(
+        host, out, basepath=basepath, started=now, received_at=received_at, telemetry=telemetry
+    )
     if status is not None and any(p.name == NTP_SETUP for p in agent_paths):
         await maybe_apply_ntp(
             host,
@@ -261,7 +279,14 @@ async def poll_host(
     return status
 
 
-async def poll_all(cfg: RootConfig, *, bundle_path: Path, state_dir: Path, ssh_cfg: SshConfig) -> None:
+async def poll_all(
+    cfg: RootConfig,
+    *,
+    bundle_path: Path,
+    state_dir: Path,
+    ssh_cfg: SshConfig,
+    telemetry: Any = None,
+) -> None:
     base = state_dir
     base.mkdir(parents=True, exist_ok=True)
     try:
@@ -280,7 +305,7 @@ async def poll_all(cfg: RootConfig, *, bundle_path: Path, state_dir: Path, ssh_c
                 await asyncio.wait_for(
                     poll_host(
                         h, basepath=base, agent_paths=agent_paths, ssh_cfg=ssh_cfg,
-                        ntp_plan=ntp_plan, ntp_key=ntp_key,
+                        ntp_plan=ntp_plan, ntp_key=ntp_key, telemetry=telemetry,
                     ),
                     timeout=per_host,
                 )
@@ -289,7 +314,7 @@ async def poll_all(cfg: RootConfig, *, bundle_path: Path, state_dir: Path, ssh_c
                 # scheduler; record the failure and skip it this cycle.
                 reason = "timed out" if isinstance(e, asyncio.TimeoutError) else f"error: {e}"
                 try:
-                    _record_poll(base, h, time.time(), False, f"poll {reason}"[:200])
+                    _record_poll(base, h, time.time(), False, f"poll {reason}"[:200], telemetry)
                 except OSError:
                     pass
 
