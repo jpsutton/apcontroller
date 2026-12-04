@@ -1116,6 +1116,199 @@
         }
       }
     },
+    "/api/v1/clients/{mac}/kick": {
+      "post": {
+        "summary": "Api Kick Client",
+        "description": "Deauthenticate a client (optionally banning it for a while).",
+        "operationId": "api_kick_client_api_v1_clients__mac__kick_post",
+        "parameters": [
+          {
+            "name": "mac",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mac"
+            }
+          },
+          {
+            "name": "ban_secs",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 86400,
+              "minimum": 0,
+              "default": 0,
+              "title": "Ban Secs"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Api Kick Client Api V1 Clients  Mac  Kick Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/clients/{mac}/info": {
+      "put": {
+        "summary": "Api Put Client Info",
+        "description": "Set a client's alias, note or blocked flag (blocking kicks it at once).",
+        "operationId": "api_put_client_info_api_v1_clients__mac__info_put",
+        "parameters": [
+          {
+            "name": "mac",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mac"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientInfoBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Api Put Client Info Api V1 Clients  Mac  Info Put"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Api Delete Client Info",
+        "operationId": "api_delete_client_info_api_v1_clients__mac__info_delete",
+        "parameters": [
+          {
+            "name": "mac",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Mac"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Api Delete Client Info Api V1 Clients  Mac  Info Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/hosts/{host_id}/ping": {
       "post": {
         "summary": "Api Ping",
@@ -1555,6 +1748,74 @@
         "title": "ApSyslog",
         "description": "Remote syslog target pushed to the APs (empty host = leave them alone)."
       },
+      "ClientInfo": {
+        "properties": {
+          "mac": {
+            "type": "string",
+            "title": "Mac"
+          },
+          "alias": {
+            "type": "string",
+            "title": "Alias",
+            "default": ""
+          },
+          "note": {
+            "type": "string",
+            "title": "Note",
+            "default": ""
+          },
+          "blocked": {
+            "type": "boolean",
+            "title": "Blocked",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "mac"
+        ],
+        "title": "ClientInfo",
+        "description": "Controller-side facts and policy for one client MAC."
+      },
+      "ClientInfoBody": {
+        "properties": {
+          "alias": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alias"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "blocked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked"
+          }
+        },
+        "type": "object",
+        "title": "ClientInfoBody"
+      },
       "EmailChannel": {
         "properties": {
           "host": {
@@ -1952,6 +2213,13 @@
           },
           "observability": {
             "$ref": "#/components/schemas/ObservabilitySettings"
+          },
+          "clients": {
+            "items": {
+              "$ref": "#/components/schemas/ClientInfo"
+            },
+            "type": "array",
+            "title": "Clients"
           }
         },
         "type": "object",
@@ -2159,6 +2427,18 @@
             "type": "string",
             "title": "Vlan",
             "default": ""
+          },
+          "mac_acl": {
+            "type": "string",
+            "title": "Mac Acl",
+            "default": "off"
+          },
+          "allowed_macs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Allowed Macs"
           }
         },
         "type": "object",

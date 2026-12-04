@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useData } from "../data";
 import { BANDS, bandLabel, ENCRYPTIONS, encryptionLabel, needsKey, nextId } from "../format";
 import type { RootConfig, Wifi } from "../types";
-import { Empty, Icon, Switch, ToggleChip, useUi } from "../ui";
+import { Empty, Icon, Segmented, Switch, ToggleChip, useUi } from "../ui";
 
 export function networkLabel(cfg: RootConfig, w: Wifi): string {
   if (!w.vlan) return `Management (${w.network}, untagged)`;
@@ -24,6 +24,8 @@ function blankWifi(cfg: RootConfig): Wifi {
     steering: false,
     network: "lan",
     vlan: "",
+    mac_acl: "off",
+    allowed_macs: [],
   };
 }
 
@@ -317,6 +319,37 @@ function WifiEditor({
           <Switch label="Isolate clients" help="Stations on this SSID can’t reach each other" checked={w.isolate} onChange={(v) => set({ isolate: v })} />
           <Switch label="Hidden SSID" help="Don’t broadcast the network name" checked={w.hidden} onChange={(v) => set({ hidden: v })} />
         </div>
+
+        <fieldset className="field">
+          <legend>MAC filter</legend>
+          <Segmented<"off" | "allow">
+            label="MAC filter"
+            value={w.mac_acl ?? "off"}
+            onChange={(mac_acl) => set({ mac_acl })}
+            options={[
+              { value: "off", label: "Off" },
+              { value: "allow", label: "Allow list" },
+            ]}
+          />
+          {w.mac_acl === "allow" && (
+            <label className="field">
+              Allowed MACs
+              <textarea
+                className="code"
+                style={{ minHeight: 80 }}
+                placeholder="aa:bb:cc:dd:ee:ff"
+                value={(w.allowed_macs ?? []).join("\n")}
+                onChange={(e) =>
+                  set({ allowed_macs: e.target.value.split(/[\s,]+/).filter(Boolean).map((x) => x.toLowerCase()) })
+                }
+              />
+              <span className="hint">
+                One per line. Blocked clients (Clients page) are denied even when listed here. Applied when a group
+                deploys.
+              </span>
+            </label>
+          )}
+        </fieldset>
 
         <div className="row" style={{ gap: 10 }}>
           <button type="submit" className="btn btn-primary" disabled={busy || !dirty || problems.length > 0 || keyTooShort}>

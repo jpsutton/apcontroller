@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from apctl.validation import (
     enc_token,
     host_or_ip,
+    mac_address,
     safe_ident,
     safe_key_path,
     safe_url,
@@ -119,6 +120,28 @@ class Host(BaseModel):
         return safe_url(v, field="url")
 
 
+class ClientInfo(BaseModel):
+    """Controller-side facts and policy for one client MAC."""
+
+    mac: str
+    alias: str = ""
+    note: str = ""
+    blocked: bool = False
+
+    @field_validator("mac")
+    @classmethod
+    def _v_mac(cls, v: str) -> str:
+        return mac_address(v, field="client mac")
+
+    @field_validator("alias", "note")
+    @classmethod
+    def _v_text(cls, v: str) -> str:
+        return text_field(v, field="client text", maxlen=128)
+
+
+MAX_MAC_LIST = 512
+
+
 class Vlan(BaseModel):
     id: str
     name: str = ""
@@ -153,6 +176,10 @@ class Wifi(BaseModel):
     network: str = "lan"
     # References a Vlan.id. Empty means the untagged management network above.
     vlan: str = ""
+    # MAC filtering: "off", or "allow" (only allowed_macs may associate).
+    # Blocked clients (RootConfig.clients) are a deny list on every SSID.
+    mac_acl: str = "off"
+    allowed_macs: list[str] = Field(default_factory=list)
 
     @field_validator("id", "network")
     @classmethod
@@ -192,6 +219,20 @@ class Wifi(BaseModel):
     @classmethod
     def _v_encryption(cls, v: str) -> str:
         return enc_token(v, field="encryption")
+
+    @field_validator("mac_acl")
+    @classmethod
+    def _v_mac_acl(cls, v: str) -> str:
+        if v not in ("off", "allow"):
+            raise ValueError("mac_acl must be off or allow")
+        return v
+
+    @field_validator("allowed_macs")
+    @classmethod
+    def _v_allowed(cls, v: list[str]) -> list[str]:
+        if len(v) > MAX_MAC_LIST:
+            raise ValueError(f"at most {MAX_MAC_LIST} allowed MACs")
+        return [mac_address(x, field="allowed mac") for x in v]
 
 
 class Group(BaseModel):
@@ -521,3 +562,14 @@ class RootConfig(BaseModel):
     history: HistorySettings = Field(default_factory=HistorySettings)
     alerts: AlertsSettings = Field(default_factory=AlertsSettings)
     observability: ObservabilitySettings = Field(default_factory=ObservabilitySettings)
+    clients: list[ClientInfo] = Field(default_factory=list)
+
+    @field_validator("clients")
+    @classmethod
+    def _v_clients(cls, v: list[ClientInfo]) -> list[ClientInfo]:
+        if len(v) > 4096:
+            raise ValueError("at most 4096 client entries")
+        macs = [c.mac for c in v]
+        if len(set(macs)) != len(macs):
+            raise ValueError("duplicate client MAC")
+        return v

@@ -5,7 +5,7 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
-from apctl.models import Group, Host, RootConfig, Vlan, Wifi
+from apctl.models import MAX_MAC_LIST, Group, Host, RootConfig, Vlan, Wifi
 from apctl.ssh_runner import SshConfig, scp_upload, ssh_exec
 
 # Seconds the on-device watchdog waits before auto-restoring the pre-deploy
@@ -71,6 +71,7 @@ def build_deploy_document(cfg: RootConfig, group: Group, host: Host) -> dict:
     doc["log_proto"] = ap_log.proto
 
     used_vlans: dict[str, Vlan] = {}
+    blocked = [c.mac for c in cfg.clients if c.blocked]
     for wid in group.wifi:
         w = _wifi_by_id(cfg, wid)
         if not w:
@@ -79,6 +80,16 @@ def build_deploy_document(cfg: RootConfig, group: Group, host: Host) -> dict:
         network = vlan.id if vlan else w.network
         if vlan:
             used_vlans[vlan.id] = vlan
+        # MAC filter: an allow list on the SSID, or the global block list.
+        # Blocked MACs are dropped from allow lists: block wins.
+        macfilter, maclist = "", []
+        if w.mac_acl == "allow":
+            macfilter = "allow"
+            maclist = [m for m in w.allowed_macs if m not in blocked]
+        elif blocked:
+            macfilter = "deny"
+            maclist = blocked
+        maclist = maclist[:MAX_MAC_LIST]
         for band in w.band:
             doc["wifis"].append(
                 {
@@ -91,6 +102,8 @@ def build_deploy_document(cfg: RootConfig, group: Group, host: Host) -> dict:
                     "isolate": 1 if w.isolate else 0,
                     "steering": 1 if w.steering else 0,
                     "network": network,
+                    "macfilter": macfilter,
+                    "maclist": " ".join(maclist),
                 }
             )
 
