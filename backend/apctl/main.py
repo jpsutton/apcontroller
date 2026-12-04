@@ -16,9 +16,11 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
 from apctl import __version__
+from apctl.alerts import Alert, AlertManager
 from apctl.deploy_history import count_results, deploy_status, group_fingerprint, record_deploy
 from apctl.deploy_service import deploy_group
 from apctl.history import History
+from apctl.metrics import apply_syslog, render_metrics
 from apctl.telemetry import Telemetry
 from apctl.firmware_service import (
     FirmwareError,
@@ -28,7 +30,7 @@ from apctl.firmware_service import (
     inspect_host,
     load_manifest,
 )
-from apctl.models import RootConfig
+from apctl.models import ALERT_CHANNELS, RootConfig, SyslogTarget
 from apctl.ntp_service import ChronyManager
 from apctl.stream_service import StreamManager
 from apctl.poll_service import poll_all
@@ -133,6 +135,12 @@ def _strip_config_secrets(data: dict) -> dict:
     for w in data.get("wifis", []):
         if "key" in w:
             w["key"] = ""
+    alerts = data.get("alerts")
+    if isinstance(alerts, dict):
+        for section, field in (("webhook", "header"), ("ntfy", "token"), ("email", "password")):
+            inner = alerts.get(section)
+            if isinstance(inner, dict) and field in inner:
+                inner[field] = ""
     return data
 
 
@@ -159,6 +167,13 @@ def _preserve_secrets(incoming: RootConfig, current: RootConfig) -> None:
     for w in incoming.wifis:
         if not w.key and old_wifis.get(w.id) and old_wifis[w.id].key:
             w.key = old_wifis[w.id].key
+    # Notification secrets: a blank value means "unchanged", like passwords.
+    old_alerts = current.alerts
+    for section, field in (("webhook", "header"), ("ntfy", "token"), ("email", "password")):
+        new_inner = getattr(incoming.alerts, section)
+        old_inner = getattr(old_alerts, section)
+        if not getattr(new_inner, field) and getattr(old_inner, field):
+            setattr(new_inner, field, getattr(old_inner, field))
 
 
 @router.put("/config")
@@ -173,6 +188,7 @@ async def api_put_config(request: Request, body: RootConfig) -> dict:
     ntp: ChronyManager | None = getattr(request.app.state, "ntp", None)
     if ntp is not None:
         await ntp.apply(body.ntp, body.hosts)
+    apply_syslog(body.observability.syslog)
     streams: StreamManager | None = getattr(request.app.state, "streams", None)
     if streams is not None:
         streams.reconcile(body)
@@ -186,6 +202,23 @@ async def api_ntp(request: Request) -> dict:
     if ntp is None:
         return {"mode": None, "available": False, "running": False}
     return await ntp.status()
+
+
+@router.post("/alerts/test")
+async def api_alerts_test(request: Request, channel: str = Query("webhook")) -> dict:
+    """Send one test notification through a configured channel."""
+    if channel not in ALERT_CHANNELS:
+        raise HTTPException(400, f"channel must be one of {', '.join(ALERT_CHANNELS)}")
+    cfg = get_store(request).load()
+    manager: AlertManager | None = getattr(request.app.state, "alerts", None)
+    if manager is None:
+        raise HTTPException(503, "Alerts are not running")
+    alert = Alert(
+        "test", "AP Controller: test notification",
+        "This is a test notification from AP Controller.", severity="info",
+    )
+    ok, failed = await manager.notifier.send(cfg.alerts, alert, [channel])
+    return {"ok": ok, "failed": failed}
 
 
 @router.get("/additional-script", response_class=PlainTextResponse)
@@ -548,6 +581,17 @@ async def _scheduler(app: FastAPI) -> None:
         await asyncio.sleep(15)
 
 
+async def _alert_loop(app: FastAPI) -> None:
+    """Re-evaluate duration conditions (AP offline, flapping, clock skew)."""
+    manager: AlertManager = app.state.alerts
+    while True:
+        await asyncio.sleep(15)
+        try:
+            await manager.check()
+        except Exception:
+            log.exception("alert check failed")
+
+
 async def _maintenance(app: FastAPI) -> None:
     """Roll up and prune the history database hourly."""
     telemetry: Telemetry = app.state.telemetry
@@ -572,20 +616,28 @@ async def lifespan(app: FastAPI):
     )
     app.state.poll_task = asyncio.create_task(_scheduler(app))
     app.state.maintenance_task = asyncio.create_task(_maintenance(app))
+    app.state.alerts = AlertManager(
+        app.state.telemetry, app.state.store.load, app.state.history, _state_dir(settings)
+    )
+    app.state.telemetry.listeners.append(app.state.alerts.on_event)
+    app.state.alert_task = asyncio.create_task(_alert_loop(app))
     app.state.ntp = ChronyManager(_state_dir(settings))
     try:
         cfg = app.state.store.load()
         await app.state.ntp.apply(cfg.ntp, cfg.hosts)
+        apply_syslog(cfg.observability.syslog)
     except Exception:
         log.exception("starting the NTP relay failed")
     yield
     app.state.poll_task.cancel()
     app.state.maintenance_task.cancel()
-    for task in (app.state.poll_task, app.state.maintenance_task):
+    app.state.alert_task.cancel()
+    for task in (app.state.poll_task, app.state.maintenance_task, app.state.alert_task):
         with contextlib.suppress(asyncio.CancelledError):
             await task
     await app.state.streams.stop_all()
     await app.state.ntp.stop()
+    apply_syslog(SyslogTarget())
     app.state.history.close()
 
 
@@ -623,6 +675,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/health")
     async def health() -> dict:
         return {"status": "ok"}
+
+    @app.get("/metrics")
+    async def metrics(
+        request: Request,
+        x_api_key: Annotated[str | None, Header()] = None,
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> PlainTextResponse:
+        """Prometheus exposition. Authorized by the API key or the metrics token."""
+        s: Settings = request.app.state.settings
+        authorized = not s.api_key and not s.metrics_token
+        if s.api_key and x_api_key and hmac.compare_digest(x_api_key, s.api_key):
+            authorized = True
+        if s.metrics_token and authorization and hmac.compare_digest(
+            authorization, f"Bearer {s.metrics_token}"
+        ):
+            authorized = True
+        if not authorized:
+            return PlainTextResponse("Unauthorized", status_code=401)
+        return PlainTextResponse(
+            render_metrics(
+                app.state.store.load(), _state_dir(s), include_clients=s.metrics_clients
+            ),
+            media_type="text/plain; version=0.0.4",
+        )
 
     app.include_router(router)
 

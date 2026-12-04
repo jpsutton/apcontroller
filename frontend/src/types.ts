@@ -92,6 +92,55 @@ export interface HistorySettings {
   client_grace_secs: number;
 }
 
+export interface WebhookChannel {
+  url: string;
+  header: string;
+}
+
+export interface NtfyChannel {
+  url: string;
+  topic: string;
+  token: string;
+}
+
+export interface EmailChannel {
+  host: string;
+  port: number;
+  starttls: boolean;
+  username: string;
+  password: string;
+  from: string;
+  to: string[];
+}
+
+export type AlertChannel = "webhook" | "ntfy" | "email";
+
+export interface AlertRule {
+  enabled: boolean;
+  channels: AlertChannel[];
+  cooldown: number;
+  threshold: number;
+}
+
+export interface AlertsSettings {
+  enabled: boolean;
+  webhook: WebhookChannel;
+  ntfy: NtfyChannel;
+  email: EmailChannel;
+  rules: Record<string, AlertRule>;
+}
+
+export interface SyslogTarget {
+  host: string;
+  port: number;
+  proto: "udp" | "tcp";
+}
+
+export interface ObservabilitySettings {
+  syslog: SyslogTarget;
+  ap_syslog: SyslogTarget;
+}
+
 export interface RootConfig {
   global: GlobalSection;
   hosts: Host[];
@@ -101,6 +150,8 @@ export interface RootConfig {
   additional_script: string;
   ntp?: NtpSettings;
   history?: HistorySettings;
+  alerts?: AlertsSettings;
+  observability?: ObservabilitySettings;
 }
 
 /** One AP sample from /hosts/{id}/history (nullable gauges are averages). */
