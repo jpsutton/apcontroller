@@ -1,3 +1,3 @@
 """Standalone AP Controller service (off LuCI)."""
 
-__version__ = "0.4.1"
+__version__ = "0.5.0"
