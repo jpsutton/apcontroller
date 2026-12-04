@@ -149,7 +149,10 @@ def test_client_info_api(tmp_path: Path, monkeypatch) -> None:
     with TestClient(app) as c:
         r = c.put(f"/api/v1/clients/{MAC.upper()}/info", json={"alias": "laptop", "note": "office"})
         assert r.status_code == 200
-        assert r.json()["client"] == {"mac": MAC, "alias": "laptop", "note": "office", "blocked": False}
+        assert r.json()["client"] == {
+            "mac": MAC, "alias": "laptop", "note": "office", "blocked": False,
+            "rate_limit": {"down_kbps": 0, "up_kbps": 0},
+        }
         assert app.state.telemetry.aliases == {MAC: "laptop"}
         # Partial update keeps the alias.
         r = c.put(f"/api/v1/clients/{MAC}/info", json={"blocked": True})

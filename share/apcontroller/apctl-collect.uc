@@ -100,6 +100,11 @@ function collect() {
 	ucall('system', 'system', 'info');
 	ucall('board', 'system', 'board');
 	file('apctl-image', '/etc/apctl-image');
+	// Optional tooling the controller can use on this AP (rate limits need tc).
+	add('capabilities', null, {
+		tc: fs.stat('/sbin/tc') != null || fs.stat('/usr/sbin/tc') != null,
+		cron: fs.stat('/etc/init.d/cron') != null,
+	});
 	scrub(ucall('wireless', 'network.wireless', 'status'));
 
 	let ifaces = nl('interfaces', null, NL.NL80211_CMD_GET_INTERFACE, NL.NLM_F_DUMP);

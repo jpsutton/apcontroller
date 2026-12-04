@@ -31,7 +31,7 @@ from apctl.firmware_service import (
     inspect_host,
     load_manifest,
 )
-from apctl.models import ALERT_CHANNELS, ClientInfo, RootConfig, SyslogTarget
+from apctl.models import ALERT_CHANNELS, ClientInfo, RateLimit, RootConfig, SyslogTarget
 from apctl.ntp_service import ChronyManager
 from apctl.stream_service import StreamManager
 from apctl.poll_service import poll_all
@@ -402,6 +402,7 @@ class ClientInfoBody(BaseModel):
     alias: str | None = None
     note: str | None = None
     blocked: bool | None = None
+    rate_limit: RateLimit | None = None
 
 
 async def _kick_client(request: Request, mac: str, ban_secs: int) -> list[dict]:
@@ -455,6 +456,9 @@ async def api_put_client_info(request: Request, mac: str, body: ClientInfoBody) 
             alias=body.alias if body.alias is not None else (cur.alias if cur else ""),
             note=body.note if body.note is not None else (cur.note if cur else ""),
             blocked=body.blocked if body.blocked is not None else (cur.blocked if cur else False),
+            rate_limit=body.rate_limit
+            if body.rate_limit is not None
+            else (cur.rate_limit if cur else RateLimit()),
         )
         c.clients = [x for x in c.clients if x.mac != m] + [entry]
         return c

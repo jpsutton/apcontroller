@@ -131,6 +131,17 @@ class Host(BaseModel):
         return safe_url(v, field="url")
 
 
+class RateLimit(BaseModel):
+    """Traffic cap in kbit/s; 0 means no cap in that direction."""
+
+    down_kbps: int = Field(0, ge=0, le=1000000)
+    up_kbps: int = Field(0, ge=0, le=1000000)
+
+    @property
+    def active(self) -> bool:
+        return self.down_kbps > 0 or self.up_kbps > 0
+
+
 class ClientInfo(BaseModel):
     """Controller-side facts and policy for one client MAC."""
 
@@ -138,6 +149,7 @@ class ClientInfo(BaseModel):
     alias: str = ""
     note: str = ""
     blocked: bool = False
+    rate_limit: RateLimit = Field(default_factory=RateLimit)
 
     @field_validator("mac")
     @classmethod
@@ -229,6 +241,8 @@ class Wifi(BaseModel):
     # When this SSID is on (empty: always). Applied on the APs by cron, so it
     # keeps working when the controller is down.
     schedule: list[ScheduleWindow] = Field(default_factory=list)
+    # Whole-SSID traffic cap, applied on the APs with tc (needs the tc packages).
+    rate_limit: RateLimit = Field(default_factory=RateLimit)
 
     @field_validator("id", "network")
     @classmethod

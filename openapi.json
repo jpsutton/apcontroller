@@ -1768,6 +1768,9 @@
             "type": "boolean",
             "title": "Blocked",
             "default": false
+          },
+          "rate_limit": {
+            "$ref": "#/components/schemas/RateLimit"
           }
         },
         "type": "object",
@@ -1811,6 +1814,16 @@
               }
             ],
             "title": "Blocked"
+          },
+          "rate_limit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateLimit"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -2169,6 +2182,27 @@
         "type": "object",
         "title": "ObservabilitySettings"
       },
+      "RateLimit": {
+        "properties": {
+          "down_kbps": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Down Kbps",
+            "default": 0
+          },
+          "up_kbps": {
+            "type": "integer",
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Up Kbps",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "RateLimit",
+        "description": "Traffic cap in kbit/s; 0 means no cap in that direction."
+      },
       "RootConfig": {
         "properties": {
           "global": {
@@ -2475,6 +2509,9 @@
             },
             "type": "array",
             "title": "Schedule"
+          },
+          "rate_limit": {
+            "$ref": "#/components/schemas/RateLimit"
           }
         },
         "type": "object",

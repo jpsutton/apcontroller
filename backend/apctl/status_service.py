@@ -98,6 +98,7 @@ def build_host_payload(
             "channels2g",
             "channels5g",
             "channels6g",
+            "capabilities",
         ):
             if key in agent and agent[key] is not None:
                 payload[key] = agent[key]

@@ -27,6 +27,7 @@ function blankWifi(cfg: RootConfig): Wifi {
     mac_acl: "off",
     allowed_macs: [],
     schedule: [],
+    rate_limit: { down_kbps: 0, up_kbps: 0 },
   };
 }
 
@@ -420,6 +421,56 @@ function WifiEditor({
             <Icon name="plus" size={14} />
             Add window
           </button>
+        </fieldset>
+
+        <fieldset className="field">
+          <legend>Rate limit</legend>
+          <div className="field-row">
+            <label className="field">
+              Download
+              <span className="affix">
+                <input
+                  type="number"
+                  min={0}
+                  max={1000000}
+                  value={w.rate_limit?.down_kbps ?? 0}
+                  onChange={(e) =>
+                    set({
+                      rate_limit: {
+                        ...(w.rate_limit ?? { down_kbps: 0, up_kbps: 0 }),
+                        down_kbps: Math.max(0, Number(e.target.value) || 0),
+                      },
+                    })
+                  }
+                />
+                <span className="affix-text">kbit/s</span>
+              </span>
+            </label>
+            <label className="field">
+              Upload
+              <span className="affix">
+                <input
+                  type="number"
+                  min={0}
+                  max={1000000}
+                  value={w.rate_limit?.up_kbps ?? 0}
+                  onChange={(e) =>
+                    set({
+                      rate_limit: {
+                        ...(w.rate_limit ?? { down_kbps: 0, up_kbps: 0 }),
+                        up_kbps: Math.max(0, Number(e.target.value) || 0),
+                      },
+                    })
+                  }
+                />
+                <span className="affix-text">kbit/s</span>
+              </span>
+            </label>
+          </div>
+          <span className="hint">
+            0 means no cap. Applied on the APs with tc (the controller firmware ships it; stock APs need the tc
+            packages). Per-client caps are set from the Clients page.
+          </span>
         </fieldset>
 
         <div className="row" style={{ gap: 10 }}>

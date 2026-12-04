@@ -285,6 +285,9 @@ def normalize(raw: Any, received_at: float) -> dict[str, Any] | None:
     out["load"] = _load_str(system.get("load"))
     out["uptime"] = _int(system.get("uptime"))
     out["mac"] = _ap_mac(data("netdev-addr"))
+    caps = data("capabilities")
+    if isinstance(caps, dict):
+        out["capabilities"] = {k: caps.get(k) is True for k in ("tc", "cron")}
 
     # Access-point interfaces: ifname -> (ssid, band).
     vifs: dict[str, tuple[str, str]] = {}
