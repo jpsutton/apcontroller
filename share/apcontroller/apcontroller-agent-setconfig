@@ -432,6 +432,23 @@ json_load_file "$FILE"
 
 json_is_a wifis array || exit 2
 
+# Rate limits: whole-SSID lines come from the wifi loop below; client lines
+# from the document's client_rate_limits array.
+: > "$RATE_CONF"
+if json_select client_rate_limits >/dev/null 2>&1; then
+	I=1
+	while json_is_a $I object; do
+		json_select $I
+		json_get_vars mac down up
+		if [ "${down:-0}" -gt 0 ] || [ "${up:-0}" -gt 0 ]; then
+			printf '*\t%s\t%s\t%s\n' "$mac" "${down:-0}" "${up:-0}" >> "$RATE_CONF"
+		fi
+		json_select ..
+		I=$((I + 1))
+	done
+	json_select ..
+fi
+
 json_get_var delete delete
 json_get_var trunk_port trunk_port
 json_get_var mgmt_vlan mgmt_vlan
@@ -481,6 +498,33 @@ function apply_schedule_cron() {
 		fi
 	fi
 	rm -f /tmp/apctl-wifi-schedule
+}
+
+# Wi-Fi rate limits: written here, applied by apctl-ratelimit (tc).
+RATE_CONF=/etc/apctl-ratelimit.conf
+
+function apply_ratelimit() {
+	if [ -s "$RATE_CONF" ]; then
+		if [ -f /tmp/apctl-ratelimit ]; then
+			mkdir -p /usr/libexec
+			cp /tmp/apctl-ratelimit /usr/libexec/apctl-ratelimit
+			chmod 755 /usr/libexec/apctl-ratelimit
+		fi
+		[ -x /usr/libexec/apctl-ratelimit ] || return 0
+		mkdir -p /etc/hotplug.d/net
+		cat > /etc/hotplug.d/net/50-apctl-ratelimit <<'HOOK'
+#!/bin/sh
+[ "$ACTION" = add ] || exit 0
+case "$DEVICENAME" in
+	wlan*) (sleep 3; /usr/libexec/apctl-ratelimit) >/dev/null 2>&1 & ;;
+esac
+HOOK
+		chmod 755 /etc/hotplug.d/net/50-apctl-ratelimit
+		/usr/libexec/apctl-ratelimit
+	else
+		rm -f /usr/libexec/apctl-ratelimit /etc/hotplug.d/net/50-apctl-ratelimit
+	fi
+	rm -f /tmp/apctl-ratelimit
 }
 
 # Remote syslog for the AP's own log, when the controller sets a target.
@@ -577,6 +621,15 @@ while json_is_a $IDX object; do
 		done
 		json_select ..
 	fi
+
+	# Whole-SSID rate limit.
+	if json_select rate_limit >/dev/null 2>&1; then
+		json_get_vars down up
+		if [ "${down:-0}" -gt 0 ] || [ "${up:-0}" -gt 0 ]; then
+			printf '%s\t%s\t%s\n' "$ssid" "${down:-0}" "${up:-0}" >> "$RATE_CONF"
+		fi
+		json_select ..
+	fi
 	[ -n "$steering" ] || steering=0
 	usteer_ssid "$ssid" "$steering"
 
@@ -645,6 +698,9 @@ usteer_apply
 
 # Install or remove the schedule cron line (before the reload below).
 apply_schedule_cron
+
+# Apply rate limits now; the hotplug hook reapplies them after the reload.
+apply_ratelimit
 
 # Apply. When the bridge/VLAN config changed, the network restart can flap the
 # management link, so defer it to a detached runner (with a short delay) that

@@ -65,6 +65,12 @@ def build_deploy_document(cfg: RootConfig, group: Group, host: Host) -> dict:
     doc["dumb_ap"] = 1 if host.dumb_ap else 0
     doc["rollback_secs"] = ROLLBACK_SECS
     doc["timezone"] = cfg.global_.timezone
+    # Per-client rate limits, applied by apctl-ratelimit on each AP.
+    doc["client_rate_limits"] = [
+        {"mac": c.mac, "down": c.rate_limit.down_kbps, "up": c.rate_limit.up_kbps}
+        for c in cfg.clients
+        if c.rate_limit.active
+    ]
     # Remote syslog target for the AP's own log (empty host = leave it alone).
     ap_log = cfg.observability.ap_syslog
     doc["log_ip"] = ap_log.host
@@ -110,6 +116,7 @@ def build_deploy_document(cfg: RootConfig, group: Group, host: Host) -> dict:
                         {"days": ",".join(str(d) for d in win.days), "start": win.start, "end": win.end}
                         for win in w.schedule
                     ],
+                    "rate_limit": {"down": w.rate_limit.down_kbps, "up": w.rate_limit.up_kbps},
                 }
             )
 
@@ -231,6 +238,9 @@ async def deploy_group(
         schedule_script = bundle_path / "apctl-wifi-schedule"
         if schedule_script.is_file():
             await _up(schedule_script, "/tmp/apctl-wifi-schedule")
+        rate_script = bundle_path / "apctl-ratelimit"
+        if rate_script.is_file():
+            await _up(rate_script, "/tmp/apctl-ratelimit")
 
         rc1, _, _ = await _up(cmd_file, remote_cmd_file)
         if rc1 != 0:

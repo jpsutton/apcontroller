@@ -58,6 +58,14 @@ export interface Wifi {
   allowed_macs?: string[];
   /** When the SSID is on; empty means always. */
   schedule?: ScheduleWindow[];
+  /** Whole-SSID traffic cap (kbit/s). */
+  rate_limit?: RateLimit;
+}
+
+/** Traffic cap in kbit/s; 0 means no cap in that direction. */
+export interface RateLimit {
+  down_kbps: number;
+  up_kbps: number;
 }
 
 /** Controller-side client entry: alias, note and block flag. */
@@ -66,6 +74,7 @@ export interface ClientInfo {
   alias: string;
   note: string;
   blocked: boolean;
+  rate_limit?: RateLimit;
 }
 
 export interface Group {

@@ -106,6 +106,8 @@ function ClientDrawer({ mac, onClose }: { mac: string; onClose: () => void }) {
   const [samples, setSamples] = useState<ClientSample[] | null>(null);
   const [alias, setAlias] = useState("");
   const [note, setNote] = useState("");
+  const [rlDown, setRlDown] = useState(0);
+  const [rlUp, setRlUp] = useState(0);
   const [busy, setBusy] = useState(false);
   const info: ClientInfo | undefined = (cfg.clients ?? []).find((x) => x.mac === mac);
 
@@ -122,7 +124,9 @@ function ClientDrawer({ mac, onClose }: { mac: string; onClose: () => void }) {
   useEffect(() => {
     setAlias(info?.alias ?? "");
     setNote(info?.note ?? "");
-  }, [mac, info?.alias, info?.note]);
+    setRlDown(info?.rate_limit?.down_kbps ?? 0);
+    setRlUp(info?.rate_limit?.up_kbps ?? 0);
+  }, [mac, info?.alias, info?.note, info?.rate_limit?.down_kbps, info?.rate_limit?.up_kbps]);
 
   const saveInfo = async (patch: Partial<ClientInfo>) => {
     setBusy(true);
@@ -241,11 +245,43 @@ function ClientDrawer({ mac, onClose }: { mac: string; onClose: () => void }) {
               Note
               <input type="text" value={note} onChange={(e) => setNote(e.target.value)} />
             </label>
+            <label className="field">
+              Down
+              <span className="affix">
+                <input
+                  type="number"
+                  min={0}
+                  max={1000000}
+                  value={rlDown}
+                  onChange={(e) => setRlDown(Math.max(0, Number(e.target.value) || 0))}
+                />
+                <span className="affix-text">kbit/s</span>
+              </span>
+            </label>
+            <label className="field">
+              Up
+              <span className="affix">
+                <input
+                  type="number"
+                  min={0}
+                  max={1000000}
+                  value={rlUp}
+                  onChange={(e) => setRlUp(Math.max(0, Number(e.target.value) || 0))}
+                />
+                <span className="affix-text">kbit/s</span>
+              </span>
+            </label>
             <button
               type="button"
               className="btn btn-sm"
-              disabled={busy || (alias === (info?.alias ?? "") && note === (info?.note ?? ""))}
-              onClick={() => void saveInfo({ alias, note })}
+              disabled={
+                busy ||
+                (alias === (info?.alias ?? "") &&
+                  note === (info?.note ?? "") &&
+                  rlDown === (info?.rate_limit?.down_kbps ?? 0) &&
+                  rlUp === (info?.rate_limit?.up_kbps ?? 0))
+              }
+              onClick={() => void saveInfo({ alias, note, rate_limit: { down_kbps: rlDown, up_kbps: rlUp } })}
             >
               Save
             </button>
