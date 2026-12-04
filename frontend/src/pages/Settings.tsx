@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { apiGet, apiGetText } from "../api";
 import { CLIENT_COLUMNS, DEVICE_COLUMNS } from "../columns";
 import { useData } from "../data";
-import type { GlobalSection, NtpMode, NtpSettings, NtpStatus } from "../types";
+import type { GlobalSection, HistorySettings, NtpMode, NtpSettings, NtpStatus } from "../types";
 import { errMsg, Icon, Segmented, ToggleChip, useUi } from "../ui";
 
 const NTP_DEFAULTS: NtpSettings = {
@@ -36,6 +36,14 @@ const NTP_MODES: { value: NtpMode; label: string; help: string }[] = [
 
 // "a, b c" -> ["a", "b", "c"]
 const splitList = (v: string) => v.split(/[\s,]+/).filter(Boolean);
+
+const HISTORY_DEFAULTS: HistorySettings = {
+  sample_secs: 60,
+  raw_hours: 48,
+  rollup5m_days: 30,
+  rollup1h_days: 365,
+  client_grace_secs: 90,
+};
 
 function TimeStatus({ ntp }: { ntp: NtpSettings }) {
   const [st, setSt] = useState<NtpStatus | null>(null);
@@ -103,18 +111,22 @@ export default function SettingsPage() {
   const [script, setScript] = useState(cfg.additional_script);
   const savedNtp = cfg.ntp ?? NTP_DEFAULTS;
   const [ntp, setNtp] = useState<NtpSettings>(savedNtp);
+  const savedHistory = cfg.history ?? HISTORY_DEFAULTS;
+  const [hist, setHist] = useState<HistorySettings>(savedHistory);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     setG(cfg.global);
     setScript(cfg.additional_script);
     setNtp(cfg.ntp ?? NTP_DEFAULTS);
+    setHist(cfg.history ?? HISTORY_DEFAULTS);
   }, [cfg]);
 
   const dirty =
     JSON.stringify(g) !== JSON.stringify(cfg.global) ||
     script !== cfg.additional_script ||
-    JSON.stringify(ntp) !== JSON.stringify(savedNtp);
+    JSON.stringify(ntp) !== JSON.stringify(savedNtp) ||
+    JSON.stringify(hist) !== JSON.stringify(savedHistory);
   const serves = ntp.mode === "relay" || ntp.mode === "local";
   const scriptGroups = cfg.groups.filter((x) => x.useadditionalscript).map((x) => x.name || x.id);
 
@@ -186,6 +198,89 @@ export default function SettingsPage() {
               </span>
             </label>
           </details>
+        </div>
+      </section>
+
+      <section className="card card-pad section-split" aria-labelledby="history-h">
+        <div>
+          <h2 id="history-h">History</h2>
+          <p>
+            The controller keeps per-AP and per-client samples, client sessions and the event log in{" "}
+            <span className="mono">history.db</span> under its state directory. Old samples are averaged into 5-minute and
+            hourly rows, then pruned.
+          </p>
+        </div>
+        <div className="stack" style={{ gap: 12 }}>
+          <div className="field-row">
+            <label className="field">
+              Sample every
+              <span className="affix">
+                <input
+                  type="number"
+                  min={5}
+                  max={3600}
+                  value={hist.sample_secs}
+                  onChange={(e) => setHist({ ...hist, sample_secs: Math.max(5, Number(e.target.value) || 60) })}
+                />
+                <span className="affix-text">seconds</span>
+              </span>
+            </label>
+            <label className="field">
+              Client disconnect grace
+              <span className="affix">
+                <input
+                  type="number"
+                  min={10}
+                  max={3600}
+                  value={hist.client_grace_secs}
+                  onChange={(e) => setHist({ ...hist, client_grace_secs: Math.max(10, Number(e.target.value) || 90) })}
+                />
+                <span className="affix-text">seconds</span>
+              </span>
+              <span className="hint">How long a client no AP lists stays "connected" (roamed clients linger on the old AP).</span>
+            </label>
+          </div>
+          <div className="field-row">
+            <label className="field">
+              Raw samples kept
+              <span className="affix">
+                <input
+                  type="number"
+                  min={1}
+                  max={720}
+                  value={hist.raw_hours}
+                  onChange={(e) => setHist({ ...hist, raw_hours: Math.max(1, Number(e.target.value) || 48) })}
+                />
+                <span className="affix-text">hours</span>
+              </span>
+            </label>
+            <label className="field">
+              5-minute rollups kept
+              <span className="affix">
+                <input
+                  type="number"
+                  min={1}
+                  max={3650}
+                  value={hist.rollup5m_days}
+                  onChange={(e) => setHist({ ...hist, rollup5m_days: Math.max(1, Number(e.target.value) || 30) })}
+                />
+                <span className="affix-text">days</span>
+              </span>
+            </label>
+            <label className="field">
+              Hourly rollups kept
+              <span className="affix">
+                <input
+                  type="number"
+                  min={1}
+                  max={3650}
+                  value={hist.rollup1h_days}
+                  onChange={(e) => setHist({ ...hist, rollup1h_days: Math.max(1, Number(e.target.value) || 365) })}
+                />
+                <span className="affix-text">days</span>
+              </span>
+            </label>
+          </div>
         </div>
       </section>
 
@@ -368,6 +463,7 @@ export default function SettingsPage() {
             setG(cfg.global);
             setScript(cfg.additional_script);
             setNtp(savedNtp);
+            setHist(savedHistory);
           }}
         >
           Discard
@@ -378,7 +474,7 @@ export default function SettingsPage() {
           disabled={!dirty || busy}
           onClick={async () => {
             setBusy(true);
-            await save({ ...cfg, global: g, additional_script: script, ntp }, "Settings saved");
+            await save({ ...cfg, global: g, additional_script: script, ntp, history: hist }, "Settings saved");
             setBusy(false);
           }}
         >
