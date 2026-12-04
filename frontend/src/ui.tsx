@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useId, useRef, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { LINE_LABEL } from "./format";
 import type { LineState } from "./types";
 
@@ -13,6 +13,12 @@ const PATHS: Record<string, ReactNode> = {
     <>
       <rect x="4" y="5" width="16" height="11" rx="1.5" />
       <path d="M2 19h20" />
+    </>
+  ),
+  events: (
+    <>
+      <path d="M4 5h16M4 12h16M4 19h9" />
+      <circle cx="18" cy="19" r="2" />
     </>
   ),
   wifi: <path d="M2 8.5a15 15 0 0 1 20 0M5 12a10.5 10.5 0 0 1 14 0M8.5 15.5a5.5 5.5 0 0 1 7 0M12 19h.01" />,
@@ -283,6 +289,110 @@ export function Console({ children, label }: { children: ReactNode; label?: stri
     <pre className="console" aria-label={label} tabIndex={0}>
       {children}
     </pre>
+  );
+}
+
+// -- charts -----------------------------------------------------------------
+
+export interface ChartPoint {
+  ts: number;
+  v: number;
+}
+
+export interface ChartSeries {
+  label: string;
+  points: ChartPoint[];
+  color?: string;
+}
+
+const CHART_COLORS = ["var(--accent)", "#e3a36f", "#6fbf8f", "#c98ad4", "#d46f6f"];
+
+/**
+ * Small multi-series time chart (SVG, no dependency). x spans the union of the
+ * series' timestamps, y the union of their values; hovering shows the nearest
+ * sample of each series.
+ */
+export function LineChart({
+  series,
+  height = 120,
+  label,
+  format = (v) => String(Math.round(v * 10) / 10),
+  yMin,
+  yMax,
+}: {
+  series: ChartSeries[];
+  height?: number;
+  label: string;
+  format?: (v: number) => string;
+  yMin?: number;
+  yMax?: number;
+}) {
+  const [hover, setHover] = useState<number | null>(null);
+  const W = 600;
+  const H = height;
+  const PAD = 6;
+  const all = series.flatMap((s) => s.points);
+  if (all.length === 0) return <p className="muted chart-empty">No history yet</p>;
+  const xs = all.map((p) => p.ts);
+  const x0 = Math.min(...xs);
+  const x1 = Math.max(...xs);
+  const vs = all.map((p) => p.v);
+  const lo = yMin ?? Math.min(...vs);
+  const hi = yMax ?? Math.max(...vs);
+  const ySpan = hi - lo || 1;
+  const xSpan = x1 - x0 || 1;
+  const px = (ts: number) => PAD + ((ts - x0) / xSpan) * (W - PAD * 2);
+  const py = (v: number) => H - PAD - ((v - lo) / ySpan) * (H - PAD * 2);
+  const nearest = (s: ChartSeries, ts: number): ChartPoint | undefined =>
+    s.points.reduce<ChartPoint | undefined>(
+      (best, p) => (best === undefined || Math.abs(p.ts - ts) < Math.abs(best.ts - ts) ? p : best),
+      undefined,
+    );
+  const hoverTs = hover == null ? null : x0 + ((hover - PAD) / (W - PAD * 2)) * xSpan;
+  return (
+    <div className="chart">
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        preserveAspectRatio="none"
+        role="img"
+        aria-label={label}
+        onMouseMove={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          setHover(PAD + ((e.clientX - r.left) / r.width) * (W - PAD * 2));
+        }}
+        onMouseLeave={() => setHover(null)}
+      >
+        {[0.25, 0.5, 0.75].map((f) => (
+          <line key={f} x1={PAD} x2={W - PAD} y1={PAD + f * (H - PAD * 2)} y2={PAD + f * (H - PAD * 2)} className="chart-grid" />
+        ))}
+        {series.map((s, i) => (
+          <polyline
+            key={s.label}
+            className="chart-line"
+            points={s.points.map((p) => `${px(p.ts)},${py(p.v)}`).join(" ")}
+            style={{ stroke: s.color ?? CHART_COLORS[i % CHART_COLORS.length] }}
+            vectorEffect="non-scaling-stroke"
+          />
+        ))}
+        {hoverTs != null && (
+          <line x1={hover ?? 0} x2={hover ?? 0} y1={PAD} y2={H - PAD} className="chart-cursor" vectorEffect="non-scaling-stroke" />
+        )}
+      </svg>
+      <div className="chart-legend">
+        {series.map((s, i) => {
+          const p = hoverTs == null ? s.points[s.points.length - 1] : nearest(s, hoverTs);
+          return (
+            <span key={s.label}>
+              <i style={{ background: s.color ?? CHART_COLORS[i % CHART_COLORS.length] }} />
+              {s.label} <b>{p ? format(p.v) : "—"}</b>
+            </span>
+          );
+        })}
+        <span className="chart-when">
+          {hoverTs != null ? new Date(hoverTs * 1000).toLocaleString() : "latest"}
+        </span>
+      </div>
+    </div>
   );
 }
 

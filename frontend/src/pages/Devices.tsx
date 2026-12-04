@@ -8,14 +8,16 @@ import {
   clientCount,
   collectClients,
   fmtAgo,
+  fmtBytes,
   fmtDuration,
   hostLineState,
   matches,
   nextId,
+  type Band,
 } from "../format";
-import type { ActivityPoint, Host, LineState, StatusHost } from "../types";
+import type { ActivityPoint, ApSample, Host, LineState, StatusHost } from "../types";
 import { safeHref } from "../url";
-import { Empty, Icon, SearchBox, Segmented, StatusChip, useUi } from "../ui";
+import { Empty, Icon, LineChart, SearchBox, Segmented, StatusChip, useUi, type ChartPoint, type ChartSeries } from "../ui";
 import { FirmwareDialog, HostEditor, hostLabel, PingDialog, ScriptDialog } from "./DeviceDialogs";
 
 type Filter = "all" | "online" | "offline";
@@ -70,6 +72,112 @@ function ntpLabel(ntp: StatusHost["ntp"] | undefined): string {
     default:
       return `Error: ${ntp.detail || ntp.result}`;
   }
+}
+
+const HISTORY_RANGES = ["1h", "24h", "7d", "30d"] as const;
+type HistoryRange = (typeof HISTORY_RANGES)[number];
+
+const sampleNum = (s: ApSample, key: "clients" | "busy" | "noise", b: Band): number =>
+  (s[`${key}${b}` as keyof ApSample] as number | null) ?? 0;
+
+// Byte counter deltas between samples as a rate (bytes per second).
+function counterRate(samples: ApSample[], key: "rx_bytes" | "tx_bytes"): ChartPoint[] {
+  const out: ChartPoint[] = [];
+  for (let i = 1; i < samples.length; i++) {
+    const a = samples[i - 1];
+    const b = samples[i];
+    const av = a[key];
+    const bv = b[key];
+    const dt = b.ts - a.ts;
+    // A reset (reboot) makes the counter go backwards: skip that step.
+    if (dt <= 0 || av == null || bv == null || bv < av) continue;
+    out.push({ ts: b.ts, v: (bv - av) / dt });
+  }
+  return out;
+}
+
+function HostHistory({ hostId }: { hostId: string }) {
+  const [range, setRange] = useState<HistoryRange>("24h");
+  const [samples, setSamples] = useState<ApSample[] | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    setSamples(null);
+    apiGet<{ samples: ApSample[] }>(`/api/v1/hosts/${encodeURIComponent(hostId)}/history?range=${range}`)
+      .then((r) => live && setSamples(r.samples))
+      .catch(() => live && setSamples([]));
+    return () => {
+      live = false;
+    };
+  }, [hostId, range]);
+
+  const s = samples ?? [];
+  const bandSeries = (key: "clients" | "busy"): ChartSeries[] =>
+    BANDS.map((b) => ({
+      label: bandLabel(b),
+      points: s.map((x) => ({ ts: x.ts, v: sampleNum(x, key, b) })).filter((p) => p.v >= 0),
+    })).filter((x) => x.points.length > 0);
+  const clients = bandSeries("clients").filter((x) => x.points.some((p) => p.v > 0));
+  const busy = bandSeries("busy");
+  const load: ChartSeries[] = [
+    { label: "Load (1 min)", points: s.filter((x) => x.load1 != null).map((x) => ({ ts: x.ts, v: x.load1 as number })) },
+  ];
+  const uplink: ChartSeries[] = [
+    { label: "Download", points: counterRate(s, "rx_bytes") },
+    { label: "Upload", points: counterRate(s, "tx_bytes") },
+  ];
+
+  return (
+    <div className="stack" style={{ gap: 12 }}>
+      <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+        <h3 style={{ margin: 0 }}>History</h3>
+        <Segmented<HistoryRange>
+          label="History range"
+          value={range}
+          onChange={setRange}
+          options={HISTORY_RANGES.map((r) => ({ value: r, label: r }))}
+        />
+      </div>
+      {samples === null ? (
+        <span className="hint">Loading…</span>
+      ) : s.length === 0 ? (
+        <span className="hint">No history for this range yet. The controller starts recording on its next poll.</span>
+      ) : (
+        <>
+          <div className="chart-block">
+            <div className="chart-head">
+              <h3>Clients</h3>
+            </div>
+            <LineChart label="Clients per band" series={clients} height={80} />
+          </div>
+          <div className="chart-block">
+            <div className="chart-head">
+              <h3>Channel busy</h3>
+              <span className="hint">%</span>
+            </div>
+            <LineChart label="Channel busy per band" series={busy} height={80} yMin={0} yMax={100} />
+          </div>
+          <div className="chart-block">
+            <div className="chart-head">
+              <h3>Uplink throughput</h3>
+            </div>
+            <LineChart
+              label="Uplink throughput"
+              series={uplink}
+              height={80}
+              format={(v) => `${fmtBytes(v)}/s`}
+            />
+          </div>
+          <div className="chart-block">
+            <div className="chart-head">
+              <h3>Load</h3>
+            </div>
+            <LineChart label="System load" series={load} height={70} yMin={0} />
+          </div>
+        </>
+      )}
+    </div>
+  );
 }
 
 export default function DevicesPage() {
@@ -452,6 +560,8 @@ function DevicePanel({
         </div>
         <span className="hint">{summary}</span>
       </div>
+
+      <HostHistory hostId={host.id} />
 
       {radios.length > 0 && (
         <div className="stack" style={{ gap: 8 }}>
