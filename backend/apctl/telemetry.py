@@ -66,6 +66,8 @@ class Telemetry:
         # Called with every recorded event (alerts subscribe here). A listener
         # must not raise: one is logged and the others still run.
         self.listeners: list[Any] = []
+        # Operator aliases (mac -> alias), kept in step with the config.
+        self.aliases: dict[str, str] = {}
         self._rows: dict[str, dict[str, dict[str, Any]]] = {}
         self._seen_at: dict[str, int] = {}
         self._down_at: dict[str, int] = {}
@@ -189,6 +191,9 @@ class Telemetry:
         # Clients of this AP.
         best = _best(rows)
         for mac, c in best.items():
+            alias = self.aliases.get(mac)
+            if alias:
+                c = {**c, "name": alias}
             self.history.add_client_sample(now, host.id, c, self.settings.sample_secs)
             is_new = self.history.client(mac) is None
             self.history.upsert_client(now, host.id, c)

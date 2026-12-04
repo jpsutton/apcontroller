@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { apiGet } from "../api";
+import { apiDelete, apiGet, apiPostJson, apiPutJson } from "../api";
 import { CLIENT_COLUMNS, columnLabel } from "../columns";
 import { useData } from "../data";
 import {
@@ -16,8 +16,8 @@ import {
   type Band,
   type ClientEntry,
 } from "../format";
-import type { ClientRoam, ClientSample, ClientSession, KnownClient } from "../types";
-import { Dialog, Empty, Icon, LineChart, SearchBox, Segmented, type ChartPoint, type ChartSeries } from "../ui";
+import type { ClientInfo, ClientRoam, ClientSample, ClientSession, KnownClient } from "../types";
+import { Dialog, Empty, Icon, LineChart, SearchBox, Segmented, errMsg, useUi, type ChartPoint, type ChartSeries } from "../ui";
 
 // Vendor string the backend uses for locally administered (randomized) MACs.
 const RANDOMIZED = "Private (randomized MAC)";
@@ -99,9 +99,15 @@ interface ClientDetail {
 }
 
 function ClientDrawer({ mac, onClose }: { mac: string; onClose: () => void }) {
+  const { cfg, refresh } = useData();
+  const { toast, confirm } = useUi();
   const [detail, setDetail] = useState<ClientDetail | null>(null);
   const [range, setRange] = useState<ClientRange>("24h");
   const [samples, setSamples] = useState<ClientSample[] | null>(null);
+  const [alias, setAlias] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const info: ClientInfo | undefined = (cfg.clients ?? []).find((x) => x.mac === mac);
 
   useEffect(() => {
     let live = true;
@@ -112,6 +118,70 @@ function ClientDrawer({ mac, onClose }: { mac: string; onClose: () => void }) {
       live = false;
     };
   }, [mac, onClose]);
+
+  useEffect(() => {
+    setAlias(info?.alias ?? "");
+    setNote(info?.note ?? "");
+  }, [mac, info?.alias, info?.note]);
+
+  const saveInfo = async (patch: Partial<ClientInfo>) => {
+    setBusy(true);
+    try {
+      await apiPutJson(`/api/v1/clients/${encodeURIComponent(mac)}/info`, patch);
+      toast(patch.blocked === true ? "Client blocked and disconnected" : patch.blocked === false ? "Client unblocked" : "Client saved");
+      await refresh();
+    } catch (e) {
+      toast(errMsg(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const forget = async () => {
+    setBusy(true);
+    try {
+      await apiDelete(`/api/v1/clients/${encodeURIComponent(mac)}/info`);
+      toast("Client entry removed");
+      await refresh();
+    } catch (e) {
+      toast(errMsg(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const kick = async () => {
+    const ok = await confirm({
+      title: "Disconnect this client?",
+      body: <p>It is deauthenticated from every AP that lists it and usually reconnects at once.</p>,
+      confirmLabel: "Disconnect",
+    });
+    if (!ok) return;
+    setBusy(true);
+    try {
+      await apiPostJson(`/api/v1/clients/${encodeURIComponent(mac)}/kick?ban_secs=0`);
+      toast("Client disconnected");
+    } catch (e) {
+      toast(errMsg(e), "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const block = async () => {
+    const blocked = !!info?.blocked;
+    const ok = await confirm({
+      title: blocked ? "Unblock this client?" : "Block this client?",
+      body: blocked ? (
+        <p>It may associate again. Redeploy to remove it from the APs' deny lists.</p>
+      ) : (
+        <p>It is kicked and banned for 24 hours at once, and denied on every SSID at the next deploy.</p>
+      ),
+      confirmLabel: blocked ? "Unblock" : "Block",
+      danger: !blocked,
+    });
+    if (ok) await saveInfo({ blocked: !blocked });
+  };
 
   useEffect(() => {
     let live = true;
@@ -161,6 +231,41 @@ function ClientDrawer({ mac, onClose }: { mac: string; onClose: () => void }) {
               </div>
             ))}
           </dl>
+
+          <div className="field-row">
+            <label className="field">
+              Alias
+              <input type="text" value={alias} placeholder="Shown instead of the DHCP name" onChange={(e) => setAlias(e.target.value)} />
+            </label>
+            <label className="field">
+              Note
+              <input type="text" value={note} onChange={(e) => setNote(e.target.value)} />
+            </label>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={busy || (alias === (info?.alias ?? "") && note === (info?.note ?? ""))}
+              onClick={() => void saveInfo({ alias, note })}
+            >
+              Save
+            </button>
+          </div>
+          <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void kick()}>
+              <Icon name="x" size={14} />
+              Disconnect
+            </button>
+            <button type="button" className={`btn btn-sm${info?.blocked ? "" : " btn-danger"}`} disabled={busy} onClick={() => void block()}>
+              {info?.blocked ? "Unblock" : "Block"}
+            </button>
+            {info && (
+              <button type="button" className="btn btn-sm btn-quiet" disabled={busy} onClick={() => void forget()}>
+                Forget entry
+              </button>
+            )}
+            {info?.blocked && <span className="chip chip-offline">Blocked</span>}
+          </div>
+          <span className="hint">Blocking kicks the client and denies it on every SSID at the next deploy.</span>
 
           <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
             <h3 style={{ margin: 0 }}>History</h3>
@@ -264,6 +369,7 @@ export default function ClientsPage() {
       ),
     [cfg, hosts],
   );
+  const infoByMac = useMemo(() => new Map((cfg.clients ?? []).map((c) => [c.mac, c])), [cfg.clients]);
   const cols = cfg.global.clientcolumn.filter((k) => CLIENT_COLUMNS.some((c) => c.key === k));
   const shown = all.filter(
     (e) =>
@@ -410,23 +516,27 @@ export default function ClientsPage() {
                 </tr>
               </thead>
               <tbody>
-                {(known ?? []).map((k) => (
-                  <tr key={k.mac} className="clickable" onClick={() => setMac(k.mac)}>
-                    <td>
-                      <strong>{k.name || <span className="muted">Unknown</span>}</strong>
-                      <span className="mono hint">{k.mac}</span>
-                    </td>
-                    <td>{k.vendor || "—"}</td>
-                    <td className="mono">{k.ip || "—"}</td>
-                    <td>
-                      {k.ssid || "—"} <span className="hint">{k.band ? bandLabel(k.band) : ""}</span>
-                    </td>
-                    <td>{k.host || "—"}</td>
-                    <td>{fmtAgo(Math.floor(Date.now() / 1000) - k.last_seen)}</td>
-                    <td className="num">{k.sessions}</td>
-                    <td className="num">{fmtBytes(k.bytes)}</td>
-                  </tr>
-                ))}
+                {(known ?? []).map((k) => {
+                  const info = infoByMac.get(k.mac);
+                  return (
+                    <tr key={k.mac} className="clickable" onClick={() => setMac(k.mac)}>
+                      <td>
+                        <strong>{info?.alias || k.name || <span className="muted">Unknown</span>}</strong>
+                        {info?.blocked && <span className="chip chip-offline" style={{ marginLeft: 6 }}>Blocked</span>}
+                        <span className="mono hint">{k.mac}</span>
+                      </td>
+                      <td>{k.vendor || "—"}</td>
+                      <td className="mono">{k.ip || "—"}</td>
+                      <td>
+                        {k.ssid || "—"} <span className="hint">{k.band ? bandLabel(k.band) : ""}</span>
+                      </td>
+                      <td>{k.host || "—"}</td>
+                      <td>{fmtAgo(Math.floor(Date.now() / 1000) - k.last_seen)}</td>
+                      <td className="num">{k.sessions}</td>
+                      <td className="num">{fmtBytes(k.bytes)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
             {known && known.length === 0 && (

@@ -35,6 +35,7 @@ function wifi_add() {
 	uci set wireless."$SEC".key="$KEY"
 	uci set wireless."$SEC".hidden="${HIDDEN:-0}"
 	uci set wireless."$SEC".isolate="${ISOLATE:-0}"
+	wifi_macfilter "$SEC"
 	wifi_steer "$SEC"
 }
 
@@ -285,6 +286,7 @@ function wifi_update() {
 	uci set wireless."$SEC".key="$KEY"
 	uci set wireless."$SEC".hidden="${HIDDEN:-0}"
 	uci set wireless."$SEC".isolate="${ISOLATE:-0}"
+	wifi_macfilter "$SEC"
 	wifi_steer "$SEC"
 }
 
@@ -521,7 +523,7 @@ json_select "wifis"
 IDX=1
 while json_is_a $IDX object; do
 	json_select $IDX
-	json_get_vars enabled band network ssid encryption key hidden isolate steering
+	json_get_vars enabled band network ssid encryption key hidden isolate steering macfilter maclist
 	[ -n "$steering" ] || steering=0
 	usteer_ssid "$ssid" "$steering"
 

@@ -131,6 +131,17 @@ def safe_url(v: str, *, field: str = "url") -> str:
     return ""
 
 
+_MAC_RE = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
+
+
+def mac_address(v: str, *, field: str = "mac") -> str:
+    """A MAC address, normalised to lower case; raises on anything else."""
+    m = v.strip().lower() if isinstance(v, str) else ""
+    if not _MAC_RE.match(m):
+        raise ValueError(f"{field} must be a MAC address like aa:bb:cc:dd:ee:ff")
+    return m
+
+
 def safe_int(v: object, default: int = 0) -> int:
     """Coerce an untrusted (managed-AP-supplied) value to int, defaulting on
     anything non-numeric so a hostile status payload cannot raise ValueError."""

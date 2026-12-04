@@ -44,6 +44,17 @@ export interface Wifi {
   steering: boolean;
   network: string;
   vlan: string;
+  /** "off", or "allow": only allowed_macs may associate. */
+  mac_acl?: "off" | "allow";
+  allowed_macs?: string[];
+}
+
+/** Controller-side client entry: alias, note and block flag. */
+export interface ClientInfo {
+  mac: string;
+  alias: string;
+  note: string;
+  blocked: boolean;
 }
 
 export interface Group {
@@ -152,6 +163,7 @@ export interface RootConfig {
   history?: HistorySettings;
   alerts?: AlertsSettings;
   observability?: ObservabilitySettings;
+  clients?: ClientInfo[];
 }
 
 /** One AP sample from /hosts/{id}/history (nullable gauges are averages). */

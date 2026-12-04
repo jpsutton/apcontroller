@@ -61,6 +61,7 @@ def build_host_payload(
     state_dir: Path,
     include_secrets: bool,
     bindings: dict[str, dict[str, Any]] | None = None,
+    aliases: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     data_path = confine_path(state_dir, f"{host.ipaddr}-{host.id}")
     now = int(time.time())
@@ -118,6 +119,8 @@ def build_host_payload(
                     if b:
                         ipaddr = ipaddr or b["ip"]
                         name = name or b["name"]
+                    # An operator alias always wins over the snooped name.
+                    name = (aliases or {}).get(mac.lower(), name)
                     row = {
                             "ssid": str(c.get("ssid", "")),
                             "mac": mac,
@@ -202,8 +205,11 @@ def dedup_clients(hosts: list[dict[str, Any]]) -> None:
 
 def build_status(cfg: RootConfig, *, state_dir: Path, include_secrets: bool = False) -> dict[str, Any]:
     bindings = dhcp_bindings.load(state_dir, int(time.time()))
+    aliases = {c.mac: c.alias for c in cfg.clients if c.alias}
     hosts = [
-        build_host_payload(h, state_dir=state_dir, include_secrets=include_secrets, bindings=bindings)
+        build_host_payload(
+            h, state_dir=state_dir, include_secrets=include_secrets, bindings=bindings, aliases=aliases
+        )
         for h in cfg.hosts
     ]
     dedup_clients(hosts)

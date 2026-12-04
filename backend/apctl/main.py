@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from apctl import __version__
 from apctl.alerts import Alert, AlertManager
+from apctl.client_actions import kick_client
 from apctl.deploy_history import count_results, deploy_status, group_fingerprint, record_deploy
 from apctl.deploy_service import deploy_group
 from apctl.history import History
@@ -30,7 +31,7 @@ from apctl.firmware_service import (
     inspect_host,
     load_manifest,
 )
-from apctl.models import ALERT_CHANNELS, RootConfig, SyslogTarget
+from apctl.models import ALERT_CHANNELS, ClientInfo, RootConfig, SyslogTarget
 from apctl.ntp_service import ChronyManager
 from apctl.stream_service import StreamManager
 from apctl.poll_service import poll_all
@@ -41,7 +42,7 @@ from apctl.status_service import build_activity, build_status
 from apctl.store import ConfigStore
 from apctl.ssh_runner import run_cmd, scp_upload, ssh_exec
 from apctl.uci_import import parse_uci_export
-from apctl.validation import safe_ident
+from apctl.validation import mac_address, safe_ident
 
 log = logging.getLogger("apctl")
 
@@ -184,6 +185,7 @@ async def api_put_config(request: Request, body: RootConfig) -> dict:
     telemetry: Telemetry | None = getattr(request.app.state, "telemetry", None)
     if telemetry is not None:
         telemetry.settings = body.history
+        telemetry.aliases = {c.mac: c.alias for c in body.clients if c.alias}
         telemetry.event("config_saved", "Configuration saved")
     ntp: ChronyManager | None = getattr(request.app.state, "ntp", None)
     if ntp is not None:
@@ -394,6 +396,104 @@ async def api_client_history(
         raise HTTPException(404, "Unknown client")
     since, until, _ = _history_window(range_)
     return {"mac": client["mac"], "range": range_, "samples": h.client_history(mac, since, until)}
+
+
+class ClientInfoBody(BaseModel):
+    alias: str | None = None
+    note: str | None = None
+    blocked: bool | None = None
+
+
+async def _kick_client(request: Request, mac: str, ban_secs: int) -> list[dict]:
+    """Kick ``mac`` from the APs that list it (or all enabled APs)."""
+    settings = get_settings(request)
+    cfg = get_store(request).load()
+    listed: set[str] = set()
+    for h in build_status(cfg, state_dir=_state_dir(settings))["hosts"]:
+        for band in ("2g", "5g", "6g"):
+            for c in h.get(f"clientslist{band}") or []:
+                if str(c.get("mac", "")).lower() == mac:
+                    listed.add(h["section"])
+    targets = [h for h in cfg.hosts if h.id in listed] or [h for h in cfg.hosts if h.enabled]
+    return await kick_client(targets, mac, ban_secs=ban_secs, ssh_cfg=_ssh_cfg(settings))
+
+
+@router.post("/clients/{mac}/kick")
+async def api_kick_client(
+    request: Request,
+    mac: str,
+    ban_secs: int = Query(0, ge=0, le=86400),
+) -> dict:
+    """Deauthenticate a client (optionally banning it for a while)."""
+    try:
+        m = mac_address(mac)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    results = await _kick_client(request, m, ban_secs)
+    telemetry: Telemetry | None = getattr(request.app.state, "telemetry", None)
+    if telemetry is not None:
+        telemetry.event(
+            "kick", f"Kicked {m}" + (f" (banned {ban_secs} s)" if ban_secs else ""),
+            mac=m, data={"results": results},
+        )
+    return {"results": results}
+
+
+@router.put("/clients/{mac}/info")
+async def api_put_client_info(request: Request, mac: str, body: ClientInfoBody) -> dict:
+    """Set a client's alias, note or blocked flag (blocking kicks it at once)."""
+    try:
+        m = mac_address(mac)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    store = get_store(request)
+
+    def fn(c: RootConfig) -> RootConfig:
+        cur = next((x for x in c.clients if x.mac == m), None)
+        entry = ClientInfo(
+            mac=m,
+            alias=body.alias if body.alias is not None else (cur.alias if cur else ""),
+            note=body.note if body.note is not None else (cur.note if cur else ""),
+            blocked=body.blocked if body.blocked is not None else (cur.blocked if cur else False),
+        )
+        c.clients = [x for x in c.clients if x.mac != m] + [entry]
+        return c
+
+    try:
+        cfg = store.mutate(fn)
+    except ValidationError as e:
+        raise HTTPException(422, str(e)) from e
+    telemetry: Telemetry | None = getattr(request.app.state, "telemetry", None)
+    if telemetry is not None:
+        telemetry.aliases = {c.mac: c.alias for c in cfg.clients if c.alias}
+    entry = next(c for c in cfg.clients if c.mac == m)
+    results: list[dict] = []
+    if entry.blocked and (body.blocked is True):
+        results = await _kick_client(request, m, 86400)
+        if telemetry is not None:
+            telemetry.event(
+                "block", f"Blocked {entry.alias or m} (banned 24 h)", mac=m,
+                data={"results": results},
+            )
+    return {"ok": True, "client": entry.model_dump(), "results": results}
+
+
+@router.delete("/clients/{mac}/info")
+async def api_delete_client_info(request: Request, mac: str) -> dict:
+    try:
+        m = mac_address(mac)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+    def fn(c: RootConfig) -> RootConfig:
+        c.clients = [x for x in c.clients if x.mac != m]
+        return c
+
+    cfg = get_store(request).mutate(fn)
+    telemetry: Telemetry | None = getattr(request.app.state, "telemetry", None)
+    if telemetry is not None:
+        telemetry.aliases = {c.mac: c.alias for c in cfg.clients if c.alias}
+    return {"ok": True}
 
 
 @router.post("/hosts/{host_id}/ping")
@@ -624,6 +724,7 @@ async def lifespan(app: FastAPI):
     app.state.ntp = ChronyManager(_state_dir(settings))
     try:
         cfg = app.state.store.load()
+        app.state.telemetry.aliases = {c.mac: c.alias for c in cfg.clients if c.alias}
         await app.state.ntp.apply(cfg.ntp, cfg.hosts)
         apply_syslog(cfg.observability.syslog)
     except Exception:
