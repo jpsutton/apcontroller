@@ -303,6 +303,22 @@ class NtpSettings(BaseModel):
         return out
 
 
+class HistorySettings(BaseModel):
+    """What the controller keeps in its history database (state_dir/history.db).
+
+    Raw samples are one row per AP per ``sample_secs``; coarser resolutions
+    (5 minutes, 1 hour) are rolled up from them and kept longer. The client
+    ``grace_secs`` is how long a client that no AP lists any more is still
+    considered connected (hostapd keeps stale stations for a few minutes).
+    """
+
+    sample_secs: int = Field(60, ge=5, le=3600)
+    raw_hours: int = Field(48, ge=1, le=720)
+    rollup5m_days: int = Field(30, ge=1, le=3650)
+    rollup1h_days: int = Field(365, ge=1, le=3650)
+    client_grace_secs: int = Field(90, ge=10, le=3600)
+
+
 class RootConfig(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
@@ -313,3 +329,4 @@ class RootConfig(BaseModel):
     groups: list[Group] = Field(default_factory=list)
     additional_script: str = ""
     ntp: NtpSettings = Field(default_factory=NtpSettings)
+    history: HistorySettings = Field(default_factory=HistorySettings)

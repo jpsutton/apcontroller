@@ -24,8 +24,9 @@ import logging
 import os
 import signal
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from apctl import poll_service as P
 from apctl.models import Host, RootConfig
@@ -59,6 +60,7 @@ class _Ctx:
     bundle_path: Path
     state_dir: Path
     ssh_cfg: SshConfig
+    telemetry: Any = field(default=None)
 
 
 class StreamWorker:
@@ -77,7 +79,9 @@ class StreamWorker:
 
     def _fail(self, error: str) -> None:
         with contextlib.suppress(OSError):
-            P._record_poll(self.ctx.state_dir, self.host, time.time(), False, error[:200])
+            P._record_poll(
+                self.ctx.state_dir, self.host, time.time(), False, error[:200], telemetry=self.ctx.telemetry
+            )
 
     async def _ntp(self, reconnected: bool) -> None:
         plan, key = P.ntp_plan_for(self.manager.cfg, self.ctx.bundle_path)
@@ -135,6 +139,7 @@ class StreamWorker:
                     ssh_cfg=self.ctx.ssh_cfg,
                     ntp_plan=plan,
                     ntp_key=key,
+                    telemetry=self.ctx.telemetry,
                 ),
                 timeout=P._per_host_timeout(self.ctx.ssh_cfg),
             )
@@ -196,7 +201,8 @@ class StreamWorker:
                     break  # session ended
                 now = time.time()
                 status = P.store_output(
-                    self.host, line.decode("utf-8", "replace"), basepath=ctx.state_dir, started=now, received_at=now
+                    self.host, line.decode("utf-8", "replace"), basepath=ctx.state_dir, started=now,
+                    received_at=now, telemetry=ctx.telemetry,
                 )
                 if status is None:
                     continue  # store_output recorded the failure; keep reading
@@ -241,8 +247,10 @@ async def _terminate(proc: asyncio.subprocess.Process) -> None:
 class StreamManager:
     """One StreamWorker per enabled AP, kept in line with the config."""
 
-    def __init__(self, *, bundle_path: Path, state_dir: Path, ssh_cfg: SshConfig) -> None:
-        self.ctx = _Ctx(bundle_path, state_dir, ssh_cfg)
+    def __init__(
+        self, *, bundle_path: Path, state_dir: Path, ssh_cfg: SshConfig, telemetry: Any = None
+    ) -> None:
+        self.ctx = _Ctx(bundle_path, state_dir, ssh_cfg, telemetry)
         self.cfg = RootConfig()
         self.workers: dict[str, tuple[tuple, StreamWorker]] = {}
         self.legacy: dict[str, bool] = {}

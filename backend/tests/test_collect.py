@@ -36,7 +36,7 @@ def test_normalize_busy_ap() -> None:
     by_mac = {c["mac"]: c for c in n["clientslist2g"] + n["clientslist5g"]}
     # Name and address from the DHCP snooping table; rx/tx are the client's view.
     assert by_mac["02:00:00:00:00:03"] == {
-        "ssid": "ssid-4", "mac": "02:00:00:00:00:03", "rx": 25529, "tx": 82964,
+        "ssid": "ssid-4", "ifname": "phy0-ap3", "mac": "02:00:00:00:00:03", "rx": 25529, "tx": 82964,
         "signal": -33, "connected": 2341, "wifi": 4, "ipaddr": "10.99.0.3",
         "name": "host-3", "inactive": 3260, "last_seen": 1799999996,
     }
@@ -60,6 +60,51 @@ def test_normalize_idle_ap_and_bindings() -> None:
     assert "clientslist2g" not in n
     [c] = n["clientslist5g"]
     assert c["ipaddr"] and c["name"] and c["wifi"] == 5
+
+
+def test_normalize_radio_channel_state() -> None:
+    n = collect.normalize(_fixture("collect-ap01.json"), NOW)
+    assert n is not None
+    # In-use survey channel only: channel, busy % (busy_time / time), noise.
+    assert n["radios"]["5g"] == {"channel": 36, "busy": 22, "noise": -91}
+    assert n["radios"]["2g"] == {"channel": 1, "busy": 59, "noise": -88}
+
+
+def test_normalize_netdev_counters() -> None:
+    n = collect.normalize(_fixture("collect-ap01.json"), NOW)
+    assert n is not None
+    nd = n["netdev"]
+    # Wireless interfaces by name, plus the bridge as the uplink.
+    assert nd["phy0-ap3"] == {"rx": 151255, "tx": 43335701}
+    assert nd["uplink"] == {"rx": 21398175, "tx": 22735264}
+    assert "lo" not in nd
+
+
+def test_netdev_falls_back_to_eth0_and_skips_junk() -> None:
+    text = (
+        "Inter-|   Receive |  Transmit\n"
+        " face |bytes ...\n"
+        "  eth0: 10 1 0 0 0 0 0 0 20 1 0 0 0 0 0\n"
+        "  wl0: 5 1 0 0 0 0 0 0 6 1 0 0 0 0 0\n"
+        "  bad: 1 2\n"
+        "  huge: 999999999999999999999999 1 0 0 0 0 0 0 7 1 0 0 0 0 0\n"
+    )
+    out = collect._netdev(text, {"wl0": ("s", "2g")})
+    assert out == {"wl0": {"rx": 5, "tx": 6}, "uplink": {"rx": 10, "tx": 20}}
+    assert collect._netdev(None, {"wl0": ("s", "2g")}) == {}
+
+
+def test_radios_ignore_hostile_survey() -> None:
+    per_if = {
+        ("survey", "wl0"): {"data": [
+            "junk",
+            {"survey_info": {"in_use": True, "frequency": "x"}},
+            {"survey_info": {"in_use": False, "frequency": 2412, "time": 10, "busy": 5}},
+            {"survey_info": {"in_use": True, "frequency": 2437, "time": 0, "busy": 0}},
+        ]},
+    }
+    # In use but no elapsed time: busy is 0, not a division by zero.
+    assert collect._radios(per_if) == {"2g": {"channel": 6, "busy": 0, "noise": 0}}
 
 
 def test_snooped_bindings_merge(tmp_path: Path) -> None:
