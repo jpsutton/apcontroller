@@ -1101,29 +1101,106 @@ table.data tr.selected:hover td {
   color: var(--bad-ink);
 }
 
-/* ---------- Device panel ---------- */
+/* ---------- Device detail (full width under the AP list) ---------- */
 
-.panel {
-  padding: 20px;
+.device-detail {
+  padding: 20px 24px 24px;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 24px;
 }
 
-.panel h2 {
+.device-detail h2 {
   font-size: 1.375rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.device-detail h3 {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  margin: 0;
+}
+
+.device-detail h3.section-title {
+  font-size: 0.9375rem;
   font-weight: 650;
 }
 
-.panel h3 {
-  font-size: 0.8125rem;
-  font-weight: 600;
+.device-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
 }
 
-.panel-actions {
+.device-title {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.device-icon {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 10px;
+  background: var(--accent-softer);
+  color: var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.device-tiles {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.tile {
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tile-wide {
+  grid-column: span 2;
+  gap: 10px;
+}
+
+@media (max-width: 640px) {
+  .tile-wide {
+    grid-column: auto;
+  }
+}
+
+.tile-value {
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.tile-value.mono {
+  font-weight: 500;
+}
+
+/* The AP list stays a few rows tall and scrolls under a sticky header. */
+.table-scroll {
+  max-height: 336px;
+  overflow-y: auto;
+}
+
+.table-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
 }
 
 .bars {
@@ -1167,30 +1244,24 @@ details.advanced .field {
   max-width: 360px;
 }
 
-.radio-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  background: #f6f7f4;
-  border-radius: var(--radius-sm);
-  font-size: 0.8125rem;
-}
-
-.radio-row b {
-  font-weight: 600;
-  width: 64px;
-}
-
-.radio-row :last-child {
-  margin-left: auto;
-  color: var(--text-2);
-}
-
 .facts {
   margin: 0;
   display: flex;
   flex-direction: column;
+}
+
+.facts.facts-cols {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  column-gap: 32px;
+}
+
+.facts-cols div {
+  padding: 8px 0;
+}
+
+.facts-cols dt {
+  flex: none;
 }
 
 .facts div {
@@ -1687,13 +1758,60 @@ textarea.code {
   gap: 6px;
 }
 
+/* Plot with a y-axis column on the left and a time axis row under it. */
+.chart-plot {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 4px;
+}
+
 .chart svg {
   width: 100%;
-  height: auto;
   display: block;
+  box-sizing: border-box;
   background: var(--surface-2);
   border: 1px solid var(--line-soft);
   border-radius: var(--radius-sm);
+}
+
+.chart-y,
+.chart-x {
+  position: relative;
+  font-size: 0.6875rem;
+  line-height: 1.2;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-y span,
+.chart-x span {
+  position: absolute;
+  white-space: nowrap;
+}
+
+.chart-y span {
+  right: 0;
+  transform: translateY(-50%);
+}
+
+/* Invisible copy of the widest label: gives the axis column its width. */
+.chart-y .chart-y-sizer {
+  position: static;
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  transform: none;
+}
+
+.chart-x {
+  height: 14px;
+}
+
+.chart-x span {
+  top: 0;
+  transform: translateX(-50%);
 }
 
 .chart-grid {
@@ -1756,15 +1874,16 @@ textarea.code {
   gap: 8px;
 }
 
-.chart-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+/* Two columns at most, so the four AP charts sit as a 2×2 grid. */
+.chart-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(340px, 40%)), 1fr));
+  gap: 20px 24px;
 }
 
-.chart-head h3 {
-  margin: 0;
+.chart-title span {
+  font-weight: 400;
+  color: var(--muted);
 }
 
 /* -- client drawer -------------------------------------------------------- */

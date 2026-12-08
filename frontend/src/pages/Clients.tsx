@@ -324,6 +324,7 @@ function ClientDrawer({ mac, onClose }: { mac: string; onClose: () => void }) {
                 series={throughput}
                 height={80}
                 format={(v) => `${fmtBytes(v)}/s`}
+                tickFormat={(v) => `${fmtBytes(v).replace(".0 ", " ")}/s`}
               />
             </>
           )}

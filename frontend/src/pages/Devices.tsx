@@ -96,22 +96,37 @@ function counterRate(samples: ApSample[], key: "rx_bytes" | "tx_bytes"): ChartPo
   return out;
 }
 
+const RANGE_SECONDS: Record<HistoryRange, number> = { "1h": 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400 };
+const RANGE_NOTE: Record<HistoryRange, string> = {
+  "1h": "Last hour",
+  "24h": "Last 24 hours",
+  "7d": "Last 7 days",
+  "30d": "Last 30 days",
+};
+
+const rateTick = (v: number) => fmtBytes(v).replace(".0 ", " ");
+
 function HostHistory({ hostId }: { hostId: string }) {
   const [range, setRange] = useState<HistoryRange>("24h");
-  const [samples, setSamples] = useState<ApSample[] | null>(null);
+  // `at` pins the x axis to the range ending when the samples were fetched.
+  const [data, setData] = useState<{ samples: ApSample[]; at: number } | null>(null);
 
   useEffect(() => {
     let live = true;
-    setSamples(null);
+    setData(null);
+    const done = (samples: ApSample[]) => live && setData({ samples, at: Date.now() / 1000 });
     apiGet<{ samples: ApSample[] }>(`/api/v1/hosts/${encodeURIComponent(hostId)}/history?range=${range}`)
-      .then((r) => live && setSamples(r.samples))
-      .catch(() => live && setSamples([]));
+      .then((r) => done(r.samples))
+      .catch(() => done([]));
     return () => {
       live = false;
     };
   }, [hostId, range]);
 
+  const samples = data?.samples ?? null;
   const s = samples ?? [];
+  const xMax = data?.at;
+  const xMin = xMax == null ? undefined : xMax - RANGE_SECONDS[range];
   const bandSeries = (key: "clients" | "busy"): ChartSeries[] =>
     BANDS.map((b) => ({
       label: bandLabel(b),
@@ -128,9 +143,14 @@ function HostHistory({ hostId }: { hostId: string }) {
   ];
 
   return (
-    <div className="stack" style={{ gap: 12 }}>
+    <div className="stack" style={{ gap: 14 }}>
       <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-        <h3 style={{ margin: 0 }}>History</h3>
+        <div>
+          <h3 className="section-title">History</h3>
+          <p className="hint" style={{ margin: "2px 0 0" }}>
+            {RANGE_NOTE[range]}
+          </p>
+        </div>
         <Segmented<HistoryRange>
           label="History range"
           value={range}
@@ -143,38 +163,47 @@ function HostHistory({ hostId }: { hostId: string }) {
       ) : s.length === 0 ? (
         <span className="hint">No history for this range yet. The controller starts recording on its next poll.</span>
       ) : (
-        <>
+        <div className="chart-cards">
           <div className="chart-block">
-            <div className="chart-head">
-              <h3>Clients</h3>
-            </div>
-            <LineChart label="Clients per band" series={clients} height={80} />
+            <h3 className="chart-title">
+              Clients <span>(connected)</span>
+            </h3>
+            <LineChart label="Clients per band" series={clients} xMin={xMin} xMax={xMax} integer />
           </div>
           <div className="chart-block">
-            <div className="chart-head">
-              <h3>Channel busy</h3>
-              <span className="hint">%</span>
-            </div>
-            <LineChart label="Channel busy per band" series={busy} height={80} yMin={0} yMax={100} />
-          </div>
-          <div className="chart-block">
-            <div className="chart-head">
-              <h3>Uplink throughput</h3>
-            </div>
+            <h3 className="chart-title">
+              Channel busy <span>(%)</span>
+            </h3>
             <LineChart
-              label="Uplink throughput"
-              series={uplink}
-              height={80}
-              format={(v) => `${fmtBytes(v)}/s`}
+              label="Channel busy per band, percent"
+              series={busy}
+              xMin={xMin}
+              xMax={xMax}
+              yMin={0}
+              yMax={100}
+              format={(v) => `${Math.round(v)}%`}
             />
           </div>
           <div className="chart-block">
-            <div className="chart-head">
-              <h3>Load</h3>
-            </div>
-            <LineChart label="System load" series={load} height={70} yMin={0} />
+            <h3 className="chart-title">
+              Uplink throughput <span>(per second)</span>
+            </h3>
+            <LineChart
+              label="Uplink throughput per second"
+              series={uplink}
+              xMin={xMin}
+              xMax={xMax}
+              format={(v) => `${fmtBytes(v)}/s`}
+              tickFormat={rateTick}
+            />
           </div>
-        </>
+          <div className="chart-block">
+            <h3 className="chart-title">
+              Load <span>(1-min average)</span>
+            </h3>
+            <LineChart label="System load, 1-minute average" series={load} xMin={xMin} xMax={xMax} yMin={0} />
+          </div>
+        </div>
       )}
     </div>
   );
@@ -339,95 +368,93 @@ export default function DevicesPage() {
             </a>
           </div>
 
-          <div className="split">
-            <section className="card split-main" aria-label="Access points">
-              <div className="toolbar">
-                <Segmented<Filter>
-                  label="Filter by status"
-                  value={filter}
-                  onChange={setFilter}
-                  options={[
-                    { value: "all", label: `All ${rows.length}` },
-                    { value: "online", label: `Online ${online}` },
-                    { value: "offline", label: `Unreachable ${offline}` },
-                  ]}
-                />
-                <SearchBox value={q} onChange={setQ} label="Filter devices" placeholder="Name, IP or model" />
-              </div>
-              <div className="table-wrap">
-                <table className="data">
-                  <thead>
-                    <tr>
-                      <th scope="col">Device</th>
-                      <th scope="col">Status</th>
-                      <th scope="col">Clients</th>
-                      {extraCols.map((c) => (
-                        <th key={c} scope="col">
-                          {columnLabel(DEVICE_COLUMNS, c)}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {shown.map(({ h, row, state }) => {
-                      const per = BANDS.map((b) => clientCount(row, b)).filter((n): n is number => n !== undefined);
-                      const isSel = sel?.h.id === h.id;
-                      return (
-                        <tr
-                          key={h.id}
-                          className={`clickable${isSel ? " selected" : ""}`}
-                          onClick={() => setSelected(h.id)}
-                        >
-                          <td>
-                            <button
-                              type="button"
-                              className="row-button cell-title"
-                              aria-pressed={isSel}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelected(h.id);
-                              }}
-                            >
-                              <strong>{hostLabel(h)}</strong>
-                              <span>{row?.model || h.ipaddr}</span>
-                            </button>
-                          </td>
-                          <td>
-                            <StatusChip state={state} />
-                          </td>
-                          <td>
-                            {per.length ? (
-                              <>
-                                <strong>{per.reduce((a, b) => a + b, 0)}</strong>{" "}
-                                <span className="hint">{per.length > 1 ? per.join(" · ") : ""}</span>
-                              </>
-                            ) : (
-                              "—"
-                            )}
-                          </td>
-                          {extraCols.map((c) => (
-                            <td key={c}>{cellFor(c, row, h)}</td>
-                          ))}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-                {shown.length === 0 && <Empty title="No devices match">Try another filter or search.</Empty>}
-              </div>
-            </section>
-
-            {sel && (
-              <DevicePanel
-                key={sel.h.id}
-                host={sel.h}
-                row={sel.row}
-                state={sel.state}
-                onAction={(kind) => setDialog({ kind, host: sel.h })}
-                onRemove={() => void remove(sel.h)}
+          <section className="card" aria-label="Access points">
+            <div className="toolbar">
+              <Segmented<Filter>
+                label="Filter by status"
+                value={filter}
+                onChange={setFilter}
+                options={[
+                  { value: "all", label: `All ${rows.length}` },
+                  { value: "online", label: `Online ${online}` },
+                  { value: "offline", label: `Unreachable ${offline}` },
+                ]}
               />
-            )}
-          </div>
+              <SearchBox value={q} onChange={setQ} label="Filter devices" placeholder="Name, IP or model" />
+            </div>
+            <div className="table-wrap table-scroll">
+              <table className="data">
+                <thead>
+                  <tr>
+                    <th scope="col">Device</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Clients</th>
+                    {extraCols.map((c) => (
+                      <th key={c} scope="col">
+                        {columnLabel(DEVICE_COLUMNS, c)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map(({ h, row, state }) => {
+                    const per = BANDS.map((b) => clientCount(row, b)).filter((n): n is number => n !== undefined);
+                    const isSel = sel?.h.id === h.id;
+                    return (
+                      <tr
+                        key={h.id}
+                        className={`clickable${isSel ? " selected" : ""}`}
+                        onClick={() => setSelected(h.id)}
+                      >
+                        <td>
+                          <button
+                            type="button"
+                            className="row-button cell-title"
+                            aria-pressed={isSel}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelected(h.id);
+                            }}
+                          >
+                            <strong>{hostLabel(h)}</strong>
+                            <span>{row?.model || h.ipaddr}</span>
+                          </button>
+                        </td>
+                        <td>
+                          <StatusChip state={state} />
+                        </td>
+                        <td>
+                          {per.length ? (
+                            <>
+                              <strong>{per.reduce((a, b) => a + b, 0)}</strong>{" "}
+                              <span className="hint">{per.length > 1 ? per.join(" · ") : ""}</span>
+                            </>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        {extraCols.map((c) => (
+                          <td key={c}>{cellFor(c, row, h)}</td>
+                        ))}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {shown.length === 0 && <Empty title="No devices match">Try another filter or search.</Empty>}
+            </div>
+          </section>
+
+          {sel && (
+            <DevicePanel
+              key={sel.h.id}
+              host={sel.h}
+              row={sel.row}
+              state={sel.state}
+              onAction={(kind) => setDialog({ kind, host: sel.h })}
+              onRemove={() => void remove(sel.h)}
+            />
+          )}
         </>
       )}
 
@@ -504,81 +531,88 @@ function DevicePanel({
   ];
 
   return (
-    <aside className="card panel split-side" aria-label={`${hostLabel(host)} details`}>
-      <div className="stack" style={{ gap: 10 }}>
-        <div className="row" style={{ justifyContent: "space-between" }}>
-          <StatusChip state={state} />
+    <section className="card device-detail" aria-labelledby="device-detail-name">
+      <div className="device-head">
+        <div className="device-title">
+          <span className="device-icon" aria-hidden="true">
+            <Icon name="devices" size={22} />
+          </span>
+          <div style={{ minWidth: 0 }}>
+            <div className="row" style={{ gap: 10 }}>
+              <h2 id="device-detail-name">{hostLabel(host)}</h2>
+              <StatusChip state={state} />
+            </div>
+            <p className="muted" style={{ margin: "2px 0 0", fontSize: "0.8125rem" }}>
+              {row?.model ? `${row.model} · ` : ""}
+              <span className="mono">{host.ipaddr}</span>
+            </p>
+          </div>
+        </div>
+        <div className="row">
+          <button type="button" className="btn" disabled={!reachable} onClick={() => onAction("ping")}>
+            <Icon name="ping" />
+            Ping
+          </button>
+          <button type="button" className="btn" disabled={!reachable} onClick={() => onAction("script")}>
+            <Icon name="terminal" />
+            Run script
+          </button>
+          <button type="button" className="btn" disabled={!reachable} onClick={() => onAction("firmware")}>
+            <Icon name="chip" />
+            Firmware
+          </button>
+          <button type="button" className="btn" onClick={() => onAction("edit")}>
+            <Icon name="edit" />
+            Edit
+          </button>
           {href && (
-            <a href={href} target="_blank" rel="noreferrer" className="btn btn-quiet btn-sm">
+            <a href={href} target="_blank" rel="noreferrer" className="btn btn-quiet">
               Open LuCI
               <Icon name="external" size={14} />
             </a>
           )}
         </div>
-        <div>
-          <h2>{hostLabel(host)}</h2>
-          <p className="muted" style={{ margin: "2px 0 0", fontSize: "0.8125rem" }}>
-            {row?.model ? `${row.model} · ` : ""}
-            <span className="mono">{host.ipaddr}</span>
-          </p>
-        </div>
-      </div>
-
-      <div className="panel-actions">
-        <button type="button" className="btn" disabled={!reachable} onClick={() => onAction("ping")}>
-          <Icon name="ping" />
-          Ping
-        </button>
-        <button type="button" className="btn" disabled={!reachable} onClick={() => onAction("script")}>
-          <Icon name="terminal" />
-          Run script
-        </button>
-        <button type="button" className="btn" disabled={!reachable} onClick={() => onAction("firmware")}>
-          <Icon name="chip" />
-          Firmware
-        </button>
-        <button type="button" className="btn" onClick={() => onAction("edit")}>
-          <Icon name="edit" />
-          Edit
-        </button>
       </div>
       {!reachable && state !== "disabled" && (
-        <p className="hint" style={{ margin: "-8px 0 0" }}>
+        <p className="hint" style={{ margin: "-12px 0 0" }}>
           Ping, scripts and firmware need the AP to answer a poll first.
         </p>
       )}
 
-      <div className="stack" style={{ gap: 8 }}>
-        <div className="row" style={{ justifyContent: "space-between" }}>
-          <h3>Reachability</h3>
-          <span className="hint">hourly, last 24 h</span>
+      <div className="device-tiles">
+        <div className="tile tile-wide">
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <h3>Reachability</h3>
+            <span className="hint">hourly, last 24 h</span>
+          </div>
+          <div className="bars" role="img" aria-label={summary}>
+            {activity?.map((a) => (
+              <span key={a.timestamp} className={a.value ? "" : "miss"} title={new Date(a.timestamp * 1000).toLocaleString()} />
+            ))}
+          </div>
+          <span className="hint">{summary}</span>
         </div>
-        <div className="bars" role="img" aria-label={summary}>
-          {activity?.map((a) => (
-            <span key={a.timestamp} className={a.value ? "" : "miss"} title={new Date(a.timestamp * 1000).toLocaleString()} />
-          ))}
+        {radios.map((r) => (
+          <div key={r.b} className="tile">
+            <h3>{bandLabel(r.b)}</h3>
+            <span className="tile-value mono">ch {r.ch}</span>
+            <span className="hint">{r.clients}</span>
+          </div>
+        ))}
+        <div className="tile">
+          <h3>Uptime</h3>
+          <span className="tile-value">{reachable ? fmtDuration(row?.uptime) : "—"}</span>
+          <span className="hint">
+            load <span className="mono">{row?.load ? row.load.split(" ").join(" · ") : "—"}</span>
+          </span>
         </div>
-        <span className="hint">{summary}</span>
       </div>
 
       <HostHistory hostId={host.id} />
 
-      {radios.length > 0 && (
-        <div className="stack" style={{ gap: 8 }}>
-          <h3>Radios</h3>
-          {radios.map((r) => (
-            <div key={r.b} className="radio-row">
-              <b>{bandLabel(r.b)}</b>
-              <span className="mono">ch {r.ch}</span>
-              <span>{r.clients}</span>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className="stack" style={{ gap: 4 }}>
-        <h3>Details</h3>
-        <dl className="facts">
+      <div className="stack" style={{ gap: 6 }}>
+        <h3 className="section-title">Details</h3>
+        <dl className="facts facts-cols">
           {facts.map(([k, v]) => (
             <div key={k}>
               <dt>{k}</dt>
@@ -592,6 +626,6 @@ function DevicePanel({
         <Icon name="trash" size={15} />
         Remove device
       </button>
-    </aside>
+    </section>
   );
 }
