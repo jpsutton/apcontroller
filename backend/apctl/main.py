@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, ValidationError
 from apctl import __version__
 from apctl.alerts import Alert, AlertManager
 from apctl.client_actions import kick_client
+from apctl.config_diff import NETWORK_MARKER, config_diff
 from apctl.deploy_history import count_results, deploy_status, group_fingerprint, record_deploy
 from apctl.deploy_service import deploy_group
 from apctl.history import History
@@ -500,6 +501,45 @@ async def api_delete_client_info(request: Request, mac: str) -> dict:
     if telemetry is not None:
         telemetry.aliases = {c.mac: c.alias for c in cfg.clients if c.alias}
     return {"ok": True}
+
+
+@router.get("/groups/{group_id}/config-diff")
+async def api_group_config_diff(
+    request: Request,
+    group_id: str,
+    host_id: str = Query(..., min_length=1),
+) -> dict:
+    """An AP's running Wi-Fi/network config against what this group deploys.
+
+    Read-only: runs ``uci show wireless`` and ``uci show network`` over SSH.
+    Rows pair the running config (left) with the controller's (right).
+    """
+    settings = get_settings(request)
+    cfg = get_store(request).load()
+    group = next((g for g in cfg.groups if g.id == group_id), None)
+    if group is None:
+        raise HTTPException(404, "Unknown group")
+    if host_id not in group.host:
+        raise HTTPException(400, "Host is not in this group")
+    host = next((h for h in cfg.hosts if h.id == host_id), None)
+    if host is None or not host.ipaddr or not host.username:
+        raise HTTPException(400, "Host has no address or username")
+    code, out, err = await ssh_exec(
+        f"uci show wireless; echo {NETWORK_MARKER}; uci show network",
+        user=host.username,
+        host=host.ipaddr,
+        port=host.port,
+        use_key=host.usekeyfile,
+        keyfile=Path(host.keyfile) if host.keyfile else None,
+        password=host.password,
+        cfg=_ssh_cfg(settings),
+    )
+    if code != 0:
+        detail = (err or out).strip()[-300:] or f"ssh exited {code}"
+        raise HTTPException(502, f"Could not read the AP config: {detail}")
+    wireless, _, network = out.partition(NETWORK_MARKER)
+    result = config_diff(cfg, group, host, wireless, network)
+    return {"host": host.id, "host_name": host.name or host.id, **result}
 
 
 @router.post("/hosts/{host_id}/ping")

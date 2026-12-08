@@ -21,6 +21,13 @@ const PATHS: Record<string, ReactNode> = {
       <circle cx="18" cy="19" r="2" />
     </>
   ),
+  diff: (
+    <>
+      <rect x="3" y="3" width="8" height="14" rx="1.5" />
+      <rect x="13" y="7" width="8" height="14" rx="1.5" />
+      <path d="M5 7h4M5 10h4M15 14h4M15 17h4" />
+    </>
+  ),
   wifi: <path d="M2 8.5a15 15 0 0 1 20 0M5 12a10.5 10.5 0 0 1 14 0M8.5 15.5a5.5 5.5 0 0 1 7 0M12 19h.01" />,
   vlans: <path d="M12 3 2 8l10 5 10-5-10-5ZM2 13l10 5 10-5" />,
   groups: (
