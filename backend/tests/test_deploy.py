@@ -60,3 +60,40 @@ def test_steering_defaults_off_for_existing_configs() -> None:
     # Configs saved before the field existed load with steering disabled.
     w = Wifi.model_validate({"id": "wifi9", "ssid": "Old"})
     assert w.steering is False
+
+
+def test_radio_settings_in_document() -> None:
+    from apctl.models import BandPolicy, RadioOverride
+
+    cfg = _cfg()
+    doc = build_deploy_document(cfg, cfg.groups[0], cfg.hosts[0])
+    radios = {r["band"]: r for r in doc["radios"]}
+    # Defaults: country US, everything else left as the AP has it.
+    assert radios["5g"] == {"band": "5g", "enabled": 1, "country": "US", "width": 0, "channel": 0, "txpower": 0}
+
+    cfg.rf.bands["5g"] = BandPolicy(width=40, txpower=17)
+    cfg.hosts[0].radios["2g"] = RadioOverride(enabled=False)
+    cfg.hosts[0].radios["5g"] = RadioOverride(channel=149, txpower=14)
+    doc = build_deploy_document(cfg, cfg.groups[0], cfg.hosts[0])
+    radios = {r["band"]: r for r in doc["radios"]}
+    assert radios["2g"]["enabled"] == 0
+    # Host overrides win over the band policy.
+    assert radios["5g"]["width"] == 40 and radios["5g"]["channel"] == 149 and radios["5g"]["txpower"] == 14
+
+
+def test_neighbour_reports_and_fast_roaming() -> None:
+    cfg = _cfg()
+    doc = build_deploy_document(cfg, cfg.groups[0], cfg.hosts[0])
+    assert {w["rrm"] for w in doc["wifis"]} == {1}
+    assert {w["ft"] for w in doc["wifis"]} == {0}
+    assert {w["mobility_domain"] for w in doc["wifis"]} == {""}
+
+    cfg.rf.neighbor_reports = False
+    cfg.wifis[0].fast_roaming = True
+    doc = build_deploy_document(cfg, cfg.groups[0], cfg.hosts[0])
+    mgmt = [w for w in doc["wifis"] if w["ssid"] == "Mgmt"]
+    assert {w["rrm"] for w in doc["wifis"]} == {0}
+    assert {w["ft"] for w in mgmt} == {1}
+    # Same mobility domain for the SSID on every AP and band: 4 hex digits.
+    (md,) = {w["mobility_domain"] for w in mgmt}
+    assert len(md) == 4 and int(md, 16) >= 0

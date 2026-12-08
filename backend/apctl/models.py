@@ -5,6 +5,7 @@ import re
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from apctl.rf_channels import valid_channel
 from apctl.validation import (
     enc_token,
     host_or_ip,
@@ -74,6 +75,17 @@ class GlobalSection(BaseModel):
         return self
 
 
+class RadioOverride(BaseModel):
+    """Per-AP exceptions to the global radio settings for one band."""
+
+    # False turns this AP's radio for the band off (e.g. surplus 2.4 GHz).
+    enabled: bool = True
+    # A fixed primary channel the planner must keep; 0 = planner/global.
+    channel: int = Field(0, ge=0, le=233)
+    # Fixed transmit power in dBm; 0 = planner/global.
+    txpower: int = Field(0, ge=0, le=36)
+
+
 class Host(BaseModel):
     id: str
     enabled: bool = True
@@ -92,6 +104,19 @@ class Host(BaseModel):
     mgmt_vlan: int = Field(1, ge=1, le=4094)
     # Disable dnsmasq, odhcpd, and firewall so the AP acts as a pure L2 bridge.
     dumb_ap: bool = True
+    # Radio exceptions per band ("2g", "5g", "6g").
+    radios: dict[str, RadioOverride] = Field(default_factory=dict)
+
+    @field_validator("radios")
+    @classmethod
+    def _v_radios(cls, v: dict[str, RadioOverride]) -> dict[str, RadioOverride]:
+        bad = [b for b in v if b not in ("2g", "5g", "6g")]
+        if bad:
+            raise ValueError(f"unknown radio band(s): {', '.join(bad)}")
+        for band, ov in v.items():
+            if ov.channel and not valid_channel(band, ov.channel):
+                raise ValueError(f"channel {ov.channel} does not exist on {band}")
+        return v
 
     @field_validator("id")
     @classmethod
@@ -231,6 +256,9 @@ class Wifi(BaseModel):
     # hostapd build supports it) and hand the SSID to usteer. The agent
     # installs usteer and the full wpad on the AP when they are missing.
     steering: bool = False
+    # 802.11r fast BSS transition between this controller's APs. Some old
+    # clients cannot join an SSID that offers it, hence off by default.
+    fast_roaming: bool = False
     network: str = "lan"
     # References a Vlan.id. Empty means the untagged management network above.
     vlan: str = ""
@@ -444,6 +472,8 @@ ALERT_KINDS = (
     "new_client",
     "ntp_failed",
     "clock_skew",
+    "channel_change_failed",
+    "radar_fallback",
 )
 
 # rule kind -> (enabled, threshold, channels). Threshold: minutes for
@@ -458,6 +488,8 @@ _ALERT_DEFAULTS: dict[str, tuple[bool, int, list[str]]] = {
     "new_client": (False, 0, ["webhook"]),
     "ntp_failed": (True, 0, ["webhook"]),
     "clock_skew": (False, 60, ["webhook"]),
+    "channel_change_failed": (True, 0, ["webhook"]),
+    "radar_fallback": (False, 0, ["webhook"]),
 }
 
 
@@ -623,6 +655,110 @@ class ObservabilitySettings(BaseModel):
     ap_syslog: ApSyslog = Field(default_factory=ApSyslog)
 
 
+RF_MODES = ("off", "recommend", "auto")
+_HHMM = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
+
+
+class BandPolicy(BaseModel):
+    """Radio settings for one band on every AP (per-AP overrides on Host)."""
+
+    enabled: bool = True
+    # Fixed primary channel for every AP; 0 = the planner picks.
+    channel: int = Field(0, ge=0, le=233)
+    # Channel width in MHz; 0 keeps each AP's own setting.
+    width: int = 0
+    # Fixed transmit power in dBm; 0 keeps each AP's own setting (or the
+    # planner's, when transmit power control is on).
+    txpower: int = Field(0, ge=0, le=36)
+
+    @field_validator("width")
+    @classmethod
+    def _v_width(cls, v: int) -> int:
+        if v not in (0, 20, 40, 80, 160):
+            raise ValueError("width must be 0 (keep), 20, 40, 80 or 160")
+        return v
+
+
+def _default_bands() -> dict[str, BandPolicy]:
+    return {"2g": BandPolicy(), "5g": BandPolicy(), "6g": BandPolicy()}
+
+
+class RfSettings(BaseModel):
+    """Radio management: regulatory domain, channel planning, power, roaming.
+
+    mode off       -- the controller sets only the country and the fixed
+                      values below; it never scans or moves channels.
+    mode recommend -- scans and plans in the maintenance window; an operator
+                      applies the plan.
+    mode auto      -- scans, plans and applies in the maintenance window.
+    """
+
+    mode: str = "auto"
+    # ISO 3166 country for the regulatory domain; empty leaves the APs' own.
+    country: str = "US"
+    # Use DFS channels (radar detection; a channel change there takes 1-10
+    # minutes of listening before the radio transmits).
+    allow_dfs: bool = False
+    # Channels the planner may use on 2.4 GHz.
+    channels_2g: list[int] = Field(default_factory=lambda: [1, 6, 11])
+    # Daily maintenance window (controller local time) for scans and moves.
+    window_start: str = "03:00"
+    window_end: str = "05:00"
+    # A plan is applied only when it cuts interference by at least this much.
+    min_improvement_pct: int = Field(20, ge=0, le=100)
+    # Transmit power control: lower power where APs hear each other loudly.
+    tx_power_control: bool = False
+    tx_target_dbm: int = Field(-70, ge=-90, le=-50)
+    tx_min_dbm: int = Field(8, ge=1, le=30)
+    # 802.11k neighbour reports for SSIDs without band steering (usteer
+    # maintains them for steered SSIDs).
+    neighbor_reports: bool = True
+    bands: dict[str, BandPolicy] = Field(default_factory=_default_bands)
+
+    @field_validator("mode")
+    @classmethod
+    def _v_mode(cls, v: str) -> str:
+        if v not in RF_MODES:
+            raise ValueError(f"mode must be one of {', '.join(RF_MODES)}")
+        return v
+
+    @field_validator("country")
+    @classmethod
+    def _v_country(cls, v: str) -> str:
+        v = v.upper()
+        if v and not re.fullmatch(r"[A-Z]{2}|00", v):
+            raise ValueError("country must be a two-letter ISO 3166 code")
+        return v
+
+    @field_validator("channels_2g")
+    @classmethod
+    def _v_ch2(cls, v: list[int]) -> list[int]:
+        if not v or any(c < 1 or c > 14 for c in v):
+            raise ValueError("2.4 GHz channels are 1 to 14, at least one")
+        return sorted(set(v))
+
+    @field_validator("window_start", "window_end")
+    @classmethod
+    def _v_time(cls, v: str) -> str:
+        if not _HHMM.fullmatch(v or ""):
+            raise ValueError("time must be HH:MM (00:00-23:59)")
+        return v
+
+    @model_validator(mode="after")
+    def _fill_bands(self) -> "RfSettings":
+        bad = [b for b in self.bands if b not in ("2g", "5g", "6g")]
+        if bad:
+            raise ValueError(f"unknown band(s): {', '.join(bad)}")
+        for b in ("2g", "5g", "6g"):
+            self.bands.setdefault(b, BandPolicy())
+        for b, bp in self.bands.items():
+            if bp.channel and not valid_channel(b, bp.channel):
+                raise ValueError(f"channel {bp.channel} does not exist on {b}")
+            if b == "2g" and bp.width > 40:
+                raise ValueError("2.4 GHz channels are at most 40 MHz wide")
+        return self
+
+
 class RootConfig(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
@@ -636,6 +772,7 @@ class RootConfig(BaseModel):
     history: HistorySettings = Field(default_factory=HistorySettings)
     alerts: AlertsSettings = Field(default_factory=AlertsSettings)
     observability: ObservabilitySettings = Field(default_factory=ObservabilitySettings)
+    rf: RfSettings = Field(default_factory=RfSettings)
     clients: list[ClientInfo] = Field(default_factory=list)
 
     @field_validator("clients")

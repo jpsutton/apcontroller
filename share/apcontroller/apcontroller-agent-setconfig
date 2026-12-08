@@ -221,9 +221,84 @@ function wifi_steer() {
 			uci -q del wireless."$SEC".bss_transition
 		fi
 	else
-		uci -q del wireless."$SEC".ieee80211k
+		# 802.11k without steering: the controller keeps the neighbour
+		# report lists (rrm_nr_set) up to date itself.
+		if [ "${rrm:-0}" -eq 1 ]; then
+			uci set wireless."$SEC".ieee80211k=1
+		else
+			uci -q del wireless."$SEC".ieee80211k
+		fi
 		uci -q del wireless."$SEC".bss_transition
 	fi
+	wifi_ft "$SEC"
+}
+
+# 802.11r fast transition on wifi-iface $1 from the current entry's $ft and
+# $mobility_domain. The controller derives the mobility domain from the SSID,
+# so every AP gets the same one. OpenWrt generates the key holder settings
+# (ft_psk_generate_local for PSK, derived R0KH/R1KH otherwise).
+function wifi_ft() {
+	local SEC=$1
+	case "${ft:-0}:$encryption" in
+		1:psk*|1:sae*|1:wpa*)
+			uci set wireless."$SEC".ieee80211r=1
+			uci set wireless."$SEC".mobility_domain="$mobility_domain"
+			uci set wireless."$SEC".ft_over_ds=0
+			;;
+		*)
+			uci -q del wireless."$SEC".ieee80211r
+			uci -q del wireless."$SEC".mobility_domain
+			uci -q del wireless."$SEC".ft_over_ds
+			;;
+	esac
+}
+
+# --- Radio settings ----------------------------------------------------------
+#
+# The document's "radios" array carries, per band: enabled, country, width
+# (MHz, 0 = keep), channel (0 = keep) and txpower (dBm, 0 = keep). Width keeps
+# the radio's htmode family (HT/VHT/HE/EHT), so the AP is never asked for a
+# mode its hardware lacks. Options are only written when they differ, so an
+# unchanged radio is not restarted by the reload below.
+
+# Set wireless.$1.$2 to $3 when it differs.
+function radio_set() {
+	if [ "$(uci -q get wireless."$1"."$2")" != "$3" ]; then
+		uci set wireless."$1"."$2"="$3"
+		NEEDCOMMIT=1
+	fi
+}
+
+function radio_apply() {
+	local R HT FAM W
+	json_select radios >/dev/null 2>&1 || return 0
+	local I=1
+	while json_is_a $I object; do
+		json_select $I
+		json_get_vars band enabled country width channel txpower
+		for R in $(radios_for "$band"); do
+			[ -n "$country" ] && radio_set "$R" country "$country"
+			if [ "${enabled:-1}" -eq 0 ]; then
+				radio_set "$R" disabled 1
+			fi
+			[ "${channel:-0}" -gt 0 ] && radio_set "$R" channel "$channel"
+			[ "${txpower:-0}" -gt 0 ] && radio_set "$R" txpower "$txpower"
+			if [ "${width:-0}" -gt 0 ]; then
+				HT=$(uci -q get wireless."$R".htmode)
+				FAM=$(echo "$HT" | sed -n 's/^\(EHT\|VHT\|HE\|HT\).*/\1/p')
+				if [ -n "$FAM" ]; then
+					[ "$band" = 2g ] && [ "$FAM" = VHT ] && FAM=HT
+					W=$width
+					[ "$FAM" = HT ] && [ "$W" -gt 40 ] && W=40
+					[ "$band" = 2g ] && [ "$W" -gt 40 ] && W=40
+					radio_set "$R" htmode "${FAM}${W}"
+				fi
+			fi
+		done
+		json_select ..
+		I=$((I + 1))
+	done
+	json_select ..
 }
 
 # Add/remove SSID $1 in usteer's ssid_list ($2 = 1 to add). Only edits a
@@ -260,6 +335,21 @@ function usteer_apply() {
 		/etc/init.d/usteer stop
 		/etc/init.d/usteer disable
 	fi
+}
+
+# Radio sections (wifi-device) for band $1: 2g, 5g or 6g.
+function radios_for() {
+	case "$1" in
+		"2g")
+			uci show wireless | awk -F. '/\.hwmode='\''11g'\''$|\.band='\''2g'\''/{print $2}'
+			;;
+		"5g")
+			uci show wireless | awk -F. '/\.hwmode='\''11a'\''$|\.band='\''5g'\''/{print $2}'
+			;;
+		"6g")
+			uci show wireless | awk -F. '/\.band='\''6g'\''/{print $2}'
+			;;
+	esac
 }
 
 function wifi_update() {
@@ -606,7 +696,7 @@ json_select "wifis"
 IDX=1
 while json_is_a $IDX object; do
 	json_select $IDX
-	json_get_vars enabled band network ssid encryption key hidden isolate steering macfilter maclist
+	json_get_vars enabled band network ssid encryption key hidden isolate steering macfilter maclist rrm ft mobility_domain
 
 	# Schedule windows for this SSID, one conf line each.
 	if json_select schedule >/dev/null 2>&1; then
@@ -642,18 +732,7 @@ while json_is_a $IDX object; do
 		continue
 	fi
 
-	RADIOS=""
-	case "$band" in
-		"2g")
-			RADIOS=$(uci show wireless | awk -F. '/\.hwmode='\''11g'\''$|\.band='\''2g'\''/{print $2}')
-			;;
-		"5g")
-			RADIOS=$(uci show wireless | awk -F. '/\.hwmode='\''11a'\''$|\.band='\''5g'\''/{print $2}')
-			;;
-		"6g")
-			RADIOS=$(uci show wireless | awk -F. '/\.band='\''6g'\''/{print $2}')
-			;;
-	esac
+	RADIOS=$(radios_for "$band")
 	if [ -z "$RADIOS" ]; then
 		IDX=$((IDX + 1))
 		json_select ..
@@ -687,6 +766,10 @@ while json_is_a $IDX object; do
 	IDX=$((IDX + 1))
 	json_select ..
 done
+json_select ..
+
+# After the SSIDs: an SSID entry re-enables its radio, a disabled radio wins.
+radio_apply
 
 if [ $NEEDCOMMIT -eq 1 ]; then
 	uci commit wireless

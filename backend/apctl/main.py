@@ -34,6 +34,8 @@ from apctl.firmware_service import (
 )
 from apctl.models import ALERT_CHANNELS, ClientInfo, RateLimit, RootConfig, SyslogTarget
 from apctl.ntp_service import ChronyManager
+from apctl import rf_api
+from apctl.rf_service import RfManager
 from apctl.stream_service import StreamManager
 from apctl.poll_service import poll_all
 from apctl.scripts_service import list_scripts
@@ -725,6 +727,20 @@ async def _scheduler(app: FastAPI) -> None:
         await asyncio.sleep(15)
 
 
+async def _rf_loop(app: FastAPI) -> None:
+    """Radio management, once a minute: neighbour reports, radar fallback
+    and the maintenance window (scan, plan, apply)."""
+    await asyncio.sleep(20)
+    while True:
+        try:
+            await app.state.rf.tick(app.state.store.load())
+        except asyncio.CancelledError:
+            break
+        except Exception:
+            log.exception("radio management error")
+        await asyncio.sleep(60)
+
+
 async def _alert_loop(app: FastAPI) -> None:
     """Re-evaluate duration conditions (AP offline, flapping, clock skew)."""
     manager: AlertManager = app.state.alerts
@@ -766,6 +782,13 @@ async def lifespan(app: FastAPI):
     app.state.telemetry.listeners.append(app.state.alerts.on_event)
     app.state.alert_task = asyncio.create_task(_alert_loop(app))
     app.state.ntp = ChronyManager(_state_dir(settings))
+    app.state.rf = RfManager(
+        bundle_path=settings.bundle_path,
+        state_dir=_state_dir(settings),
+        ssh_cfg=_ssh_cfg(settings),
+        event=app.state.telemetry.event,
+    )
+    app.state.rf_task = asyncio.create_task(_rf_loop(app))
     try:
         cfg = app.state.store.load()
         app.state.telemetry.aliases = {c.mac: c.alias for c in cfg.clients if c.alias}
@@ -777,13 +800,17 @@ async def lifespan(app: FastAPI):
     app.state.poll_task.cancel()
     app.state.maintenance_task.cancel()
     app.state.alert_task.cancel()
-    for task in (app.state.poll_task, app.state.maintenance_task, app.state.alert_task):
+    app.state.rf_task.cancel()
+    for task in (app.state.poll_task, app.state.maintenance_task, app.state.alert_task, app.state.rf_task):
         with contextlib.suppress(asyncio.CancelledError):
             await task
     await app.state.streams.stop_all()
     await app.state.ntp.stop()
     apply_syslog(SyslogTarget())
     app.state.history.close()
+
+
+router.include_router(rf_api.router)
 
 
 async def _limit_body_size(request: Request, call_next):

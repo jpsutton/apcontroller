@@ -67,6 +67,8 @@ const RULES: { key: string; label: string; help: string; threshold?: { label: st
   { key: "new_client", label: "New client", help: "A MAC was seen for the first time (noisy)." },
   { key: "ntp_failed", label: "NTP setup failed", help: "The AP could not be pointed at the time server." },
   { key: "clock_skew", label: "Clock skew", help: "An AP clock is far from the controller's.", threshold: { label: "More than", unit: "seconds", max: 86400 } },
+  { key: "channel_change_failed", label: "Channel change failed", help: "The channel planner could not move a radio." },
+  { key: "radar_fallback", label: "Radar on a DFS channel", help: "A radio left its DFS channel because of radar." },
 ];
 
 const ALERTS_DEFAULTS: AlertsSettings = {
@@ -74,7 +76,7 @@ const ALERTS_DEFAULTS: AlertsSettings = {
   webhook: { url: "", header: "" },
   ntfy: { url: "https://ntfy.sh", topic: "", token: "" },
   email: { host: "", port: 587, starttls: true, username: "", password: "", from: "", to: [] },
-  rules: Object.fromEntries(RULES.map((r) => [r.key, { enabled: ["ap_offline", "ap_flapping", "ap_reboot", "deploy_failed", "flash_failed", "ntp_failed"].includes(r.key), channels: ["webhook"], cooldown: 900, threshold: r.key === "ap_offline" ? 5 : r.key === "ap_flapping" ? 3 : r.key === "clock_skew" ? 60 : 0 }])),
+  rules: Object.fromEntries(RULES.map((r) => [r.key, { enabled: ["ap_offline", "ap_flapping", "ap_reboot", "deploy_failed", "flash_failed", "ntp_failed", "channel_change_failed"].includes(r.key), channels: ["webhook"], cooldown: 900, threshold: r.key === "ap_offline" ? 5 : r.key === "ap_flapping" ? 3 : r.key === "clock_skew" ? 60 : 0 }])),
 };
 
 const OBS_DEFAULTS: ObservabilitySettings = {

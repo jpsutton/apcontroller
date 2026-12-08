@@ -66,8 +66,30 @@ def test_normalize_radio_channel_state() -> None:
     n = collect.normalize(_fixture("collect-ap01.json"), NOW)
     assert n is not None
     # In-use survey channel only: channel, busy % (busy_time / time), noise.
-    assert n["radios"]["5g"] == {"channel": 36, "busy": 22, "noise": -91}
-    assert n["radios"]["2g"] == {"channel": 1, "busy": 59, "noise": -88}
+    # Width and transmit power come from the interface dump.
+    assert n["radios"]["5g"] == {"channel": 36, "busy": 22, "noise": -91, "width": 80, "txpower": 20}
+    assert n["radios"]["2g"] == {"channel": 1, "busy": 59, "noise": -88, "width": 20, "txpower": 20}
+
+
+def test_normalize_bss_neighbour_reports() -> None:
+    raw = _fixture("collect-ap01.json")
+    ifname = next(i["ifname"] for s in raw["sections"] if s["name"] == "interfaces" for i in s["data"]
+                  if i.get("iftype") == 3)
+    own = ["e2:fa:c4:00:00:01", "Home", "e2fac4000001ef5900008024090603022a00"]
+    other = ["E2:FA:C4:00:00:02", "Home", "E2FAC4000002EF5900008024090603022A00"]
+    raw["sections"] += [
+        {"name": "rrm-own", "arg": ifname, "t": 1, "data": {"value": own}},
+        {"name": "rrm-list", "arg": ifname, "t": 1, "data": {"list": [other, ["bad"], ["x", "y", "zz"]]}},
+    ]
+    n = collect.normalize(raw, NOW)
+    assert n is not None
+    row = n["bss"][ifname]
+    assert row["own"] == own
+    # Normalised to lower case; malformed entries dropped.
+    assert row["list"] == [[other[0].lower(), "Home", other[2].lower()]]
+    assert row["bssid"] and row["band"] in ("2g", "5g")
+    # Interfaces without rrm answers carry no own/list.
+    assert all("own" not in r for k, r in n["bss"].items() if k != ifname)
 
 
 def test_normalize_netdev_counters() -> None:
