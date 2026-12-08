@@ -39,6 +39,21 @@ function wifi_add() {
 	wifi_steer "$SEC"
 }
 
+# MAC filter on wifi-iface $1 from the current entry's $macfilter ("" = off,
+# "allow" or "deny") and $maclist (space-separated MACs).
+function wifi_macfilter() {
+	local SEC=$1 M
+	uci -q del wireless."$SEC".maclist
+	if [ -n "$macfilter" ]; then
+		uci set wireless."$SEC".macfilter="$macfilter"
+		for M in $maclist; do
+			uci add_list wireless."$SEC".maclist="$M"
+		done
+	else
+		uci -q del wireless."$SEC".macfilter
+	fi
+}
+
 # --- Band steering (usteer + 802.11k/v) ------------------------------------
 #
 # wpad-basic-* (the stock default) has 802.11k (RRM) but is built without
@@ -515,6 +530,10 @@ EOF
 
 . /usr/share/libubox/jshn.sh
 
+# Files the document is written into. Set before anything uses them: a
+# redirection to an empty path makes the shell exit on the spot.
+RATE_CONF=/etc/apctl-ratelimit.conf
+
 NEEDCOMMIT=0
 NETCOMMIT=0
 
@@ -590,9 +609,8 @@ function apply_schedule_cron() {
 	rm -f /tmp/apctl-wifi-schedule
 }
 
-# Wi-Fi rate limits: written here, applied by apctl-ratelimit (tc).
-RATE_CONF=/etc/apctl-ratelimit.conf
-
+# Wi-Fi rate limits: written here (RATE_CONF, set at the top), applied by
+# apctl-ratelimit (tc).
 function apply_ratelimit() {
 	if [ -s "$RATE_CONF" ]; then
 		if [ -f /tmp/apctl-ratelimit ]; then
