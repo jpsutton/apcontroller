@@ -17,6 +17,10 @@ const EVENT_KINDS = [
   "ntp_failed",
   "new_client",
   "client_roam",
+  "rf_plan",
+  "channel_changed",
+  "channel_change_failed",
+  "radar_fallback",
 ];
 
 export default function EventsPage() {

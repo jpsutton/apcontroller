@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -46,6 +47,35 @@ def _vlan_by_id(cfg: RootConfig, vid: str) -> Vlan | None:
         if v.id == vid:
             return v
     return None
+
+
+def mobility_domain(ssid: str) -> str:
+    """802.11r mobility domain (4 hex digits) shared by every AP for an SSID."""
+    return hashlib.sha256(ssid.encode("utf-8")).hexdigest()[:4]
+
+
+def radio_settings(cfg: RootConfig, host: Host) -> list[dict]:
+    """Per-band radio settings a deploy writes (0 / "" = leave as is).
+
+    Only configured values go here: the channel planner's choices are applied
+    by the planner itself (and persisted on the AP), so a deploy neither
+    undoes them nor shows the group as changed whenever the plan moves.
+    """
+    out = []
+    for band in ("2g", "5g", "6g"):
+        bp = cfg.rf.bands[band]
+        ov = host.radios.get(band)
+        out.append(
+            {
+                "band": band,
+                "enabled": 1 if bp.enabled and (ov is None or ov.enabled) else 0,
+                "country": cfg.rf.country,
+                "width": bp.width,
+                "channel": (ov.channel if ov else 0) or bp.channel,
+                "txpower": (ov.txpower if ov else 0) or bp.txpower,
+            }
+        )
+    return out
 
 
 def build_deploy_document(cfg: RootConfig, group: Group, host: Host) -> dict:
@@ -108,6 +138,11 @@ def build_deploy_document(cfg: RootConfig, group: Group, host: Host) -> dict:
                     "hidden": 1 if w.hidden else 0,
                     "isolate": 1 if w.isolate else 0,
                     "steering": 1 if w.steering else 0,
+                    # 802.11k neighbour reports without steering: the
+                    # controller keeps their lists (rf_service).
+                    "rrm": 1 if w.steering or cfg.rf.neighbor_reports else 0,
+                    "ft": 1 if w.fast_roaming else 0,
+                    "mobility_domain": mobility_domain(w.ssid) if w.fast_roaming else "",
                     "network": network,
                     "macfilter": macfilter,
                     "maclist": " ".join(maclist),
@@ -119,6 +154,8 @@ def build_deploy_document(cfg: RootConfig, group: Group, host: Host) -> dict:
                     "rate_limit": {"down": w.rate_limit.down_kbps, "up": w.rate_limit.up_kbps},
                 }
             )
+
+    doc["radios"] = radio_settings(cfg, host)
 
     for vlan in used_vlans.values():
         doc["vlans"].append(

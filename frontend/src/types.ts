@@ -31,6 +31,15 @@ export interface Host {
   trunk_port: string;
   mgmt_vlan: number;
   dumb_ap: boolean;
+  /** Per-band exceptions to the radio settings. */
+  radios?: Record<string, RadioOverride>;
+}
+
+/** One AP's exception for one band: 0 means "use the planner/global value". */
+export interface RadioOverride {
+  enabled: boolean;
+  channel: number;
+  txpower: number;
 }
 
 export interface Vlan {
@@ -51,6 +60,8 @@ export interface Wifi {
   hidden: boolean;
   isolate: boolean;
   steering: boolean;
+  /** 802.11r fast transition between the controller's APs. */
+  fast_roaming?: boolean;
   network: string;
   vlan: string;
   /** "off", or "allow": only allowed_macs may associate. */
@@ -184,6 +195,110 @@ export interface RootConfig {
   alerts?: AlertsSettings;
   observability?: ObservabilitySettings;
   clients?: ClientInfo[];
+  rf?: RfSettings;
+}
+
+export type RfMode = "off" | "recommend" | "auto";
+
+/** Radio settings for one band on every AP; 0 keeps the AP's own value. */
+export interface BandPolicy {
+  enabled: boolean;
+  channel: number;
+  width: number;
+  txpower: number;
+}
+
+export interface RfSettings {
+  mode: RfMode;
+  country: string;
+  allow_dfs: boolean;
+  channels_2g: number[];
+  window_start: string;
+  window_end: string;
+  min_improvement_pct: number;
+  tx_power_control: boolean;
+  tx_target_dbm: number;
+  tx_min_dbm: number;
+  neighbor_reports: boolean;
+  bands: Record<string, BandPolicy>;
+}
+
+/** One managed radio as /api/v1/rf reports it. */
+export interface RfRadio {
+  key: string;
+  host: string;
+  name: string;
+  band: string;
+  enabled: boolean;
+  channel: number;
+  width: number;
+  plan_width: number;
+  txpower: number;
+  max_dbm: number;
+  busy: number;
+  clients: number;
+  pinned: number;
+  fixed_txpower: number;
+  candidates: number[];
+  htmode: string;
+  country: string;
+  scanned_at: number;
+  planned: number | null;
+  planned_txpower: number | null;
+}
+
+export interface RfChange {
+  key: string;
+  host: string;
+  band: string;
+  from: number;
+  to: number;
+  width: number;
+}
+
+export interface RfApplyResult {
+  key: string;
+  host: string;
+  band: string;
+  from: number;
+  to: number;
+  txpower: number;
+  ok: boolean;
+  message: string;
+}
+
+export interface RfPlan {
+  at: number;
+  changes: RfChange[];
+  proposed: RfChange[];
+  power: Record<string, number>;
+  cost_current: number | null;
+  cost_planned: number;
+  improvement_pct: number;
+  hold: boolean;
+  conflicts: { a: string; b: string; band: string; channels: number[]; rssi: number }[];
+  applied_at: number;
+  results?: RfApplyResult[];
+}
+
+export interface RfForeign {
+  bssid: string;
+  ssid: string;
+  channel: number;
+  width: number;
+  signal: number;
+}
+
+export interface RfOverview {
+  radios: RfRadio[];
+  neighbors: { a: string; b: string; band: string; rssi_ab: number | null; rssi_ba: number | null }[];
+  foreign: Record<string, RfForeign[]>;
+  plan: RfPlan | null;
+  last_scan: { at: number; triggered: boolean; results: { host: string; ok: boolean; error?: string; errors?: string[] }[] } | null;
+  window_day: string | null;
+  radar: Record<string, number[]>;
+  busy: boolean;
+  activity: string;
 }
 
 /** One AP sample from /hosts/{id}/history (nullable gauges are averages). */
@@ -258,6 +373,24 @@ export interface ClientRoam {
 }
 
 export type EventSeverity = "info" | "warning" | "error";
+
+export type DiffKind = "same" | "changed" | "removed" | "added";
+
+/** One row of the running-vs-controller config diff (left = AP, right = controller). */
+export interface DiffRow {
+  left: string | null;
+  right: string | null;
+  ln: number | null;
+  rn: number | null;
+  kind: DiffKind;
+}
+
+export interface ConfigDiff {
+  host: string;
+  host_name: string;
+  rows: DiffRow[];
+  summary: Record<DiffKind, number>;
+}
 
 export interface ControllerEvent {
   id: number;

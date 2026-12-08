@@ -119,6 +119,10 @@ function collect() {
 				delete e.sta_info.tid_stats;
 		if (length(st))
 			ucall('hostapd-clients', 'hostapd.' + i.ifname, 'get_clients', i.ifname);
+		// 802.11k: this BSS's own neighbour report entry and the list it
+		// hands out, so the controller can keep the lists in step.
+		ucall('rrm-own', 'hostapd.' + i.ifname, 'rrm_nr_get_own', i.ifname);
+		ucall('rrm-list', 'hostapd.' + i.ifname, 'rrm_nr_list', i.ifname);
 		if (!seen_phy[i.wiphy]) {
 			seen_phy[i.wiphy] = true;
 			nl('survey', i.ifname, NL.NL80211_CMD_GET_SURVEY, NL.NLM_F_DUMP, { dev: i.ifname });

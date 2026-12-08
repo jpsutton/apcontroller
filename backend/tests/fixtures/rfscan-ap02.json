@@ -1,0 +1,1179 @@
+{
+ "format": 1,
+ "mode": "info",
+ "ifaces": [
+  {
+   "ifname": "phy1-ap3",
+   "wiphy": 1,
+   "mac": "02:00:00:00:00:09",
+   "ssid": "Net1",
+   "freq": 5180,
+   "channel_width": 3,
+   "center_freq1": 5210,
+   "txpower": 2000
+  },
+  {
+   "ifname": "phy1-ap2",
+   "wiphy": 1,
+   "mac": "02:00:00:00:00:0a",
+   "ssid": "Net2",
+   "freq": 5180,
+   "channel_width": 3,
+   "center_freq1": 5210,
+   "txpower": 2000
+  },
+  {
+   "ifname": "phy1-ap1",
+   "wiphy": 1,
+   "mac": "02:00:00:00:00:0b",
+   "ssid": "Net3",
+   "freq": 5180,
+   "channel_width": 3,
+   "center_freq1": 5210,
+   "txpower": 2000
+  },
+  {
+   "ifname": "phy1-ap0",
+   "wiphy": 1,
+   "mac": "02:00:00:00:00:0c",
+   "ssid": "Net4",
+   "freq": 5180,
+   "channel_width": 3,
+   "center_freq1": 5210,
+   "txpower": 2000
+  },
+  {
+   "ifname": "phy0-ap3",
+   "wiphy": 0,
+   "mac": "02:00:00:00:00:0d",
+   "ssid": "Net1",
+   "freq": 2412,
+   "channel_width": 1,
+   "center_freq1": 2412,
+   "txpower": 2000
+  },
+  {
+   "ifname": "phy0-ap2",
+   "wiphy": 0,
+   "mac": "02:00:00:00:00:0e",
+   "ssid": "Net2",
+   "freq": 2412,
+   "channel_width": 1,
+   "center_freq1": 2412,
+   "txpower": 2000
+  },
+  {
+   "ifname": "phy0-ap1",
+   "wiphy": 0,
+   "mac": "02:00:00:00:00:0f",
+   "ssid": "Net3",
+   "freq": 2412,
+   "channel_width": 1,
+   "center_freq1": 2412,
+   "txpower": 2000
+  },
+  {
+   "ifname": "phy0-ap0",
+   "wiphy": 0,
+   "mac": "02:00:00:00:00:10",
+   "ssid": "Net4",
+   "freq": 2412,
+   "channel_width": 1,
+   "center_freq1": 2412,
+   "txpower": 2000
+  }
+ ],
+ "radios": {
+  "radio0": {
+   "up": true,
+   "band": "2g",
+   "channel": "1",
+   "htmode": "HE20",
+   "country": null,
+   "txpower": null,
+   "disabled": false,
+   "ifnames": [
+    "phy0-ap0",
+    "phy0-ap1",
+    "phy0-ap2",
+    "phy0-ap3"
+   ]
+  },
+  "radio1": {
+   "up": true,
+   "band": "5g",
+   "channel": "36",
+   "htmode": "HE80",
+   "country": null,
+   "txpower": null,
+   "disabled": false,
+   "ifnames": [
+    "phy1-ap0",
+    "phy1-ap1",
+    "phy1-ap2",
+    "phy1-ap3"
+   ]
+  }
+ },
+ "phys": [
+  {
+   "wiphy": 1,
+   "name": "phy1",
+   "ifname": "phy1-ap3",
+   "freqs": [
+    {
+     "freq": 5180,
+     "disabled": false,
+     "no_ir": false,
+     "radar": false,
+     "max_tx_power": 2000,
+     "dfs_state": null,
+     "no_ht40_minus": true,
+     "no_ht40_plus": false,
+     "no_80mhz": false,
+     "no_160mhz": false
+    },
+    {
+     "freq": 5200,
+     "disabled": false,
+     "no_ir": false,
+     "radar": false,
+     "max_tx_power": 2000,
+     "dfs_state": null,
+     "no_ht40_minus": false,
+     "no_ht40_plus": false,
+     "no_80mhz": false,
+     "no_160mhz": false
+    },
+    {
+     "freq": 5220,
+     "disabled": false,
+     "no_ir": false,
+     "radar": false,
+     "max_tx_power": 2000,
+     "dfs_state": null,
+     "no_ht40_minus": false,
+     "no_ht40_plus": false,
+     "no_80mhz": false,
+     "no_160mhz": false
+    },
+    {
+     "freq": 5240,
+     "disabled": false,
+     "no_ir": false,
+     "radar": false,
+     "max_tx_power": 2000,
+     "dfs_state": null,
+     "no_ht40_minus": false,
+     "no_ht40_plus": false,
+     "no_80mhz": false,
+     "no_160mhz": false
+    },
+    {
+     "freq": 5260,
+     "disabled": false,
+     "no_ir": true,
+     "radar": true,
+     "max_tx_power": 2000,
+     "dfs_state": 0,
+     "no_ht40_minus": false,
+     "no_ht40_plus": false,
+     "no_80mhz": false,
+     "no_160mhz": false
+    },
+    {
+     "freq": 5280,
+     "disabled": false,
+     "no_ir": true,
+     "radar": true,
+     "max_tx_power": 2000,
+     "dfs_state": 0,
+     "no_ht40_minus": false,
+     "no_ht40_plus": false,
+     "no_80mhz": false,
+     "no_160mhz": false
+    },
+    {
+     "freq": 5300,
+     "disabled": false,
+     "no_ir": true,
+     "radar": true,
+     "max_tx_power": 2000,
+     "dfs_state": 0,
+     "no_ht40_minus": false,
+     "no_ht40_plus": false,
+     "no_80mhz": false,
+     "no_160mhz": false
+    },
+    {
+     "freq": 5320,
+     "disabled": false,
+     "no_ir": true,
+     "radar": true,
+     "max_tx_power": 2000,
+     "dfs_state": 0,
+     "no_ht40_minus": false,
+     "no_ht40_plus": true,
+     "no_80mhz": false,
+     "no_160mhz": false
+    },
+    {
+     "freq": 5500,
+     "disabled": false,
+     "no_ir": true,
+     "radar": true,
+     "max_tx_power": 2000,
+     "dfs_state": 0,
+     "no_ht40_minus": true,
+     "no_ht40_plus": false,
+     "no_80mhz": false,
+     "no_160mhz": false
+    },
+    {
+     "freq": 5520,
+     "disabled": false,
+     "no_ir": true,
+     "radar": true,
+     "max_tx_power": 2000,
+     "dfs_state": 0,
+     "no_ht40_minus": false,
+     "no_ht40_plus": false,
+     "no_80mhz": false,
+     "no_160mhz": false
+    },
+    {
+     "freq": 5540,
+     "disabled": false,
+     "no_ir": true,
+     "radar": true,
+     "max_tx_power": 2000,
+     "dfs_state": 0,
+     "no_ht40_minus": false,
+     "no_ht40_plus": false,
+     "no_80mhz": false,
+     "no_160mhz": false
+    },
+    {
+     "freq": 5560,
+     "disabled": false,
+     "no_ir": true,
+     "radar": true,
+     "max_tx_power": 2000,
+     "dfs_state": 0,
+     "no_ht40_minus": false,
+     "no_ht40_plus": false,
+     "no_80mhz": false,
+     "no_160mhz": false
+    },
+    {
+     "freq": 5580,
+     "disabled": false,
+     "no_ir": true,
+     "radar": true,
+     "max_tx_power": 2000,
+     "dfs_state": 0,
+     "no_ht40_minus": false,
+     "no_ht40_plus": false,
+     "no_80mhz": false,
+     "no_160mhz": false
+    },
+    {
+     "freq": 5600,
+     "disabled": false,
+     "no_ir": true,
+     "radar": true,
+     "max_tx_power": 2000,
+     "dfs_state": 0,
+     "no_ht40_minus": false,
+     "no_ht40_plus": false,
+     "no_80mhz": false,
+     "no_160mhz": false
+    },
+    {
+     "freq": 5620,
+     "disabled": false,
+     "no_ir": true,
+     "radar": true,
+     "max_tx_power": 2000,
+     "dfs_state": 0,
+     "no_ht40_minus": false,
+     "no_ht40_plus": false,
+     "no_80mhz": false,
+     "no_160mhz": false
+    },
+    {
+     "freq": 5640,
+     "disabled": false,
+     "no_ir": true,
+     "radar": true,
+     "max_tx_power": 2000,
+     "dfs_state": 0,
+     "no_ht40_minus": false,
+     "no_ht40_plus": false,
+     "no_80mhz": false,
+     "no_160mhz": false
+    },
+    {
+     "freq": 5660,
+     "disabled": false,
+     "no_ir": true,
+     "radar": true,
+     "max_tx_power": 2000,
+     "dfs_state": 0,
+     "no_ht40_minus": false,
+     "no_ht40_plus": false,
+     "no_80mhz": false,
+     "no_160mhz": false
+    },
+    {
+     "freq": 5680,
+     "disabled": false,
+     "no_ir": true,
+     "radar": true,
+     "max_tx_power": 2000,
+     "dfs_state": 0,
+     "no_ht40_minus": false,
+     "no_ht40_plus": false,
+     "no_80mhz": false,
+     "no_160mhz": false
+    },
+    {
+     "freq": 5700,
+     "disabled": false,
+     "no_ir": true,
+     "radar": true,
+     "max_tx_power": 2000,
+     "dfs_state": 0,
+     "no_ht40_minus": false,
+     "no_ht40_plus": false,
+     "no_80mhz": false,
+     "no_160mhz": false
+    },
+    {
+     "freq": 5720,
+     "disabled": false,
+     "no_ir": true,
+     "radar": true,
+     "max_tx_power": 2000,
+     "dfs_state": 0,
+     "no_ht40_minus": false,
+     "no_ht40_plus": true,
+     "no_80mhz": false,
+     "no_160mhz": false
+    },
+    {
+     "freq": 5745,
+     "disabled": false,
+     "no_ir": true,
+     "radar": false,
+     "max_tx_power": 2000,
+     "dfs_state": null,
+     "no_ht40_minus": true,
+     "no_ht40_plus": false,
+     "no_80mhz": false,
+     "no_160mhz": true
+    },
+    {
+     "freq": 5765,
+     "disabled": false,
+     "no_ir": true,
+     "radar": false,
+     "max_tx_power": 2000,
+     "dfs_state": null,
+     "no_ht40_minus": false,
+     "no_ht40_plus": false,
+     "no_80mhz": false,
+     "no_160mhz": true
+    },
+    {
+     "freq": 5785,
+     "disabled": false,
+     "no_ir": true,
+     "radar": false,
+     "max_tx_power": 2000,
+     "dfs_state": null,
+     "no_ht40_minus": false,
+     "no_ht40_plus": false,
+     "no_80mhz": false,
+     "no_160mhz": true
+    },
+    {
+     "freq": 5805,
+     "disabled": false,
+     "no_ir": true,
+     "radar": false,
+     "max_tx_power": 2000,
+     "dfs_state": null,
+     "no_ht40_minus": false,
+     "no_ht40_plus": false,
+     "no_80mhz": false,
+     "no_160mhz": true
+    },
+    {
+     "freq": 5825,
+     "disabled": false,
+     "no_ir": true,
+     "radar": false,
+     "max_tx_power": 2000,
+     "dfs_state": null,
+     "no_ht40_minus": false,
+     "no_ht40_plus": true,
+     "no_80mhz": false,
+     "no_160mhz": true
+    },
+    {
+     "freq": 5845,
+     "disabled": true,
+     "no_ir": false,
+     "radar": false,
+     "max_tx_power": 0,
+     "dfs_state": null,
+     "no_ht40_minus": true,
+     "no_ht40_plus": true,
+     "no_80mhz": false,
+     "no_160mhz": false
+    },
+    {
+     "freq": 5865,
+     "disabled": true,
+     "no_ir": false,
+     "radar": false,
+     "max_tx_power": 0,
+     "dfs_state": null,
+     "no_ht40_minus": true,
+     "no_ht40_plus": true,
+     "no_80mhz": false,
+     "no_160mhz": false
+    },
+    {
+     "freq": 5885,
+     "disabled": true,
+     "no_ir": false,
+     "radar": false,
+     "max_tx_power": 0,
+     "dfs_state": null,
+     "no_ht40_minus": true,
+     "no_ht40_plus": true,
+     "no_80mhz": false,
+     "no_160mhz": false
+    }
+   ],
+   "scan": {
+    "ifname": "phy1-ap3",
+    "triggered": false,
+    "bss": [
+     {
+      "bssid": "02:00:00:00:00:1a",
+      "freq": 5180,
+      "signal": -7500,
+      "seen_ms": 180,
+      "ies": "000001088c129824b048606c2d1a2c0913ffff00000000000000002c0101000000000000000000003d1624000000000000000000000000000000000000000000"
+     },
+     {
+      "bssid": "02:00:00:00:00:15",
+      "freq": 5180,
+      "signal": -5800,
+      "seen_ms": 10,
+      "ies": "000001088c129824b048606c2d1a2c0913ffff00000000000000002c0101000000000000000000003d1624000000000000000000000000000000000000000000"
+     },
+     {
+      "bssid": "02:00:00:00:00:34",
+      "freq": 5180,
+      "signal": -8900,
+      "seen_ms": 170,
+      "ies": "000001088c129824b048606c0301242d1ae71903ffff0000000000000000000001000000000000000000003d16240504000000ffff0000000000000000000000000000bf0cfaf98133faff0000faff0020c005012a00ffffff25230900088a40101c600c80fd49810c100000fafffafffafffafffafffaff791cc7711cc771ff0724f03f0180ffff"
+     },
+     {
+      "bssid": "02:00:00:00:00:13",
+      "freq": 5180,
+      "signal": -9000,
+      "seen_ms": 170,
+      "ies": "000001088c129824b048606c2d1aef0103ffff0000000000000000000001000000000000000000003d1624050000000000000000000000000000000000000000bf0cb2018033faff0000faff0020c005012a00fcffff1d230d00089a401004600c08fcc9838c110c00fafffaff791cc7711cc771ff0724f43f0080fcffff0e260003a4ff07a4ff0243ff0232ff"
+     },
+     {
+      "bssid": "02:00:00:00:00:14",
+      "freq": 5180,
+      "signal": -8900,
+      "seen_ms": 170,
+      "ies": "00044e65743501088c129824b048606c2d1aef0103ffff0000000000000000000001000000000000000000003d1624050000000000000000000000000000000000000000bf0cb2018033faff0000faff0020c005012a00fcffff1d230d00089a401004600c08fcc9838c110c00fafffaff791cc7711cc771ff0724f43f0080fcffff0e260003a4ff07a4ff0243ff0232ff"
+     },
+     {
+      "bssid": "02:00:00:00:00:04",
+      "freq": 5180,
+      "signal": -6400,
+      "seen_ms": 20,
+      "ies": "00044e65743401088c129824b048606c2d1aef0917ffff0000000000000000000001000000000000000000003d1624050400000000000000000000000000000000000000bf0cb1398933faff0000faff0000c005012a00fcffff1d230500081a441004200e920f01af08000c00fafffaff791cc7711cc771ff0724f43f001afcffff022703ff0e260008a9ff2fa9ff4575ff6575ff"
+     },
+     {
+      "bssid": "02:00:00:00:00:03",
+      "freq": 5180,
+      "signal": -6400,
+      "seen_ms": 10,
+      "ies": "00044e65743301088c129824b048606c2d1aef0917ffff0000000000000000000001000000000000000000003d1624050400000000000000000000000000000000000000bf0cb1398933faff0000faff0000c005012a00fcffff1d230500081a441004200e920f01af08000c00fafffaff791cc7711cc771ff0724f43f001afcffff022703ff0e260008a9ff2fa9ff4575ff6575ff"
+     },
+     {
+      "bssid": "02:00:00:00:00:02",
+      "freq": 5180,
+      "signal": -6400,
+      "seen_ms": 10,
+      "ies": "00044e65743201088c129824b048606c2d1aef0917ffff0000000000000000000001000000000000000000003d1624050400000000000000000000000000000000000000bf0cb1398933faff0000faff0000c005012a00fcffff1d230500081a441004200e920f01af08000c00fafffaff791cc7711cc771ff0724f43f001afcffff022703ff0e260008a9ff2fa9ff4575ff6575ff"
+     },
+     {
+      "bssid": "02:00:00:00:00:01",
+      "freq": 5180,
+      "signal": -6500,
+      "seen_ms": 10,
+      "ies": "00044e65743101088c129824b048606c2d1aef0917ffff0000000000000000000001000000000000000000003d1624050400000000000000000000000000000000000000bf0cb1398933faff0000faff0000c005012a00fcffff1d230500081a441004200e920f01af08000c00fafffaff791cc7711cc771ff0724f43f001afcffff022703ff0e260008a9ff2fa9ff4575ff6575ff"
+     },
+     {
+      "bssid": "02:00:00:00:00:1b",
+      "freq": 5200,
+      "signal": -7200,
+      "seen_ms": 22170,
+      "ies": "00044e65743601088c9298a4b0c8e0ec2d1aef111effff0000000000000000000000000000000000000000003d1628070000000000000000000000000000000000000000bf0cb021c103faff0c03faff0c03c005012a00f0ff"
+     },
+     {
+      "bssid": "02:00:00:00:00:35",
+      "freq": 5240,
+      "signal": -6400,
+      "seen_ms": 8480,
+      "ies": "00054e6574313601088c129824b048606c0301302d1aef0917ffffffff000000000000000001000000000000000000003d1630070000000000000000000000000000000000000000bf0cb1798b33aaff0000aaff0020c005012a00fcffff20230500081a441004200e920f03af10000c00aaffaaff3b1cc7711cc7711cc771ff0724f43f002cfcffff022703ff0e260008a9ff2fa9ff4575ff6575ff"
+     }
+    ]
+   },
+   "survey": [
+    {
+     "freq": 5180,
+     "noise": -92,
+     "time": 344537567,
+     "busy": 72230250,
+     "in_use": true
+    },
+    {
+     "freq": 5200,
+     "noise": -89,
+     "time": 190,
+     "busy": 38,
+     "in_use": false
+    },
+    {
+     "freq": 5220,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 5240,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 5260,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 5280,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 5300,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 5320,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 5500,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 5520,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 5540,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 5560,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 5580,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 5600,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 5620,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 5640,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 5660,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 5680,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 5700,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 5720,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 5745,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 5765,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 5785,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 5805,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 5825,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    }
+   ]
+  },
+  {
+   "wiphy": 0,
+   "name": "phy0",
+   "ifname": "phy0-ap3",
+   "freqs": [
+    {
+     "freq": 2412,
+     "disabled": false,
+     "no_ir": false,
+     "radar": false,
+     "max_tx_power": 2000,
+     "dfs_state": null,
+     "no_ht40_minus": true,
+     "no_ht40_plus": false,
+     "no_80mhz": true,
+     "no_160mhz": true
+    },
+    {
+     "freq": 2417,
+     "disabled": false,
+     "no_ir": false,
+     "radar": false,
+     "max_tx_power": 2000,
+     "dfs_state": null,
+     "no_ht40_minus": true,
+     "no_ht40_plus": false,
+     "no_80mhz": true,
+     "no_160mhz": true
+    },
+    {
+     "freq": 2422,
+     "disabled": false,
+     "no_ir": false,
+     "radar": false,
+     "max_tx_power": 2000,
+     "dfs_state": null,
+     "no_ht40_minus": true,
+     "no_ht40_plus": false,
+     "no_80mhz": true,
+     "no_160mhz": true
+    },
+    {
+     "freq": 2427,
+     "disabled": false,
+     "no_ir": false,
+     "radar": false,
+     "max_tx_power": 2000,
+     "dfs_state": null,
+     "no_ht40_minus": true,
+     "no_ht40_plus": false,
+     "no_80mhz": true,
+     "no_160mhz": true
+    },
+    {
+     "freq": 2432,
+     "disabled": false,
+     "no_ir": false,
+     "radar": false,
+     "max_tx_power": 2000,
+     "dfs_state": null,
+     "no_ht40_minus": false,
+     "no_ht40_plus": false,
+     "no_80mhz": true,
+     "no_160mhz": true
+    },
+    {
+     "freq": 2437,
+     "disabled": false,
+     "no_ir": false,
+     "radar": false,
+     "max_tx_power": 2000,
+     "dfs_state": null,
+     "no_ht40_minus": false,
+     "no_ht40_plus": false,
+     "no_80mhz": true,
+     "no_160mhz": true
+    },
+    {
+     "freq": 2442,
+     "disabled": false,
+     "no_ir": false,
+     "radar": false,
+     "max_tx_power": 2000,
+     "dfs_state": null,
+     "no_ht40_minus": false,
+     "no_ht40_plus": false,
+     "no_80mhz": true,
+     "no_160mhz": true
+    },
+    {
+     "freq": 2447,
+     "disabled": false,
+     "no_ir": false,
+     "radar": false,
+     "max_tx_power": 2000,
+     "dfs_state": null,
+     "no_ht40_minus": false,
+     "no_ht40_plus": false,
+     "no_80mhz": true,
+     "no_160mhz": true
+    },
+    {
+     "freq": 2452,
+     "disabled": false,
+     "no_ir": false,
+     "radar": false,
+     "max_tx_power": 2000,
+     "dfs_state": null,
+     "no_ht40_minus": false,
+     "no_ht40_plus": false,
+     "no_80mhz": true,
+     "no_160mhz": true
+    },
+    {
+     "freq": 2457,
+     "disabled": false,
+     "no_ir": false,
+     "radar": false,
+     "max_tx_power": 2000,
+     "dfs_state": null,
+     "no_ht40_minus": false,
+     "no_ht40_plus": true,
+     "no_80mhz": true,
+     "no_160mhz": true
+    },
+    {
+     "freq": 2462,
+     "disabled": false,
+     "no_ir": false,
+     "radar": false,
+     "max_tx_power": 2000,
+     "dfs_state": null,
+     "no_ht40_minus": false,
+     "no_ht40_plus": true,
+     "no_80mhz": true,
+     "no_160mhz": true
+    },
+    {
+     "freq": 2467,
+     "disabled": false,
+     "no_ir": true,
+     "radar": false,
+     "max_tx_power": 2000,
+     "dfs_state": null,
+     "no_ht40_minus": false,
+     "no_ht40_plus": true,
+     "no_80mhz": false,
+     "no_160mhz": true
+    },
+    {
+     "freq": 2472,
+     "disabled": false,
+     "no_ir": true,
+     "radar": false,
+     "max_tx_power": 2000,
+     "dfs_state": null,
+     "no_ht40_minus": false,
+     "no_ht40_plus": true,
+     "no_80mhz": false,
+     "no_160mhz": true
+    },
+    {
+     "freq": 2484,
+     "disabled": false,
+     "no_ir": true,
+     "radar": false,
+     "max_tx_power": 2000,
+     "dfs_state": null,
+     "no_ht40_minus": true,
+     "no_ht40_plus": true,
+     "no_80mhz": true,
+     "no_160mhz": true
+    }
+   ],
+   "scan": {
+    "ifname": "phy0-ap3",
+    "triggered": false,
+    "bss": [
+     {
+      "bssid": "02:00:00:00:00:08",
+      "freq": 2412,
+      "signal": -5300,
+      "seen_ms": 40,
+      "ies": "00044e65743401088c129824b048606c0301012d1aed0917ffff0000000000000000000001000000000000000000003d1601001700000000000000000000000000000000000000ff1a230500081a441002200e920f01af08000c00fafffaff191cc771ff0724f43f0016fcffff022703ff0e260008a9ff2fa9ff4575ff6575ff"
+     },
+     {
+      "bssid": "02:00:00:00:00:07",
+      "freq": 2412,
+      "signal": -5300,
+      "seen_ms": 40,
+      "ies": "00044e65743301088c129824b048606c0301012d1aed0917ffff0000000000000000000001000000000000000000003d1601001700000000000000000000000000000000000000ff1a230500081a441002200e920f01af08000c00fafffaff191cc771ff0724f43f0016fcffff022703ff0e260008a9ff2fa9ff4575ff6575ff"
+     },
+     {
+      "bssid": "02:00:00:00:00:06",
+      "freq": 2412,
+      "signal": -5300,
+      "seen_ms": 40,
+      "ies": "00044e65743201088c129824b048606c0301012d1aed0917ffff0000000000000000000001000000000000000000003d1601001700000000000000000000000000000000000000ff1a230500081a441002200e920f01af08000c00fafffaff191cc771ff0724f43f0016fcffff022703ff0e260008a9ff2fa9ff4575ff6575ff"
+     },
+     {
+      "bssid": "02:00:00:00:00:05",
+      "freq": 2412,
+      "signal": -5300,
+      "seen_ms": 30,
+      "ies": "00044e65743101088c129824b048606c0301012d1aed0917ffff0000000000000000000001000000000000000000003d1601001700000000000000000000000000000000000000ff1a230500081a441002200e920f01af08000c00fafffaff191cc771ff0724f43f0016fcffff022703ff0e260008a9ff2fa9ff4575ff6575ff"
+     },
+     {
+      "bssid": "02:00:00:00:00:20",
+      "freq": 2412,
+      "signal": -7400,
+      "seen_ms": 60,
+      "ies": "0000010882848b960c1218240301012d1aad0103ffff0000000000000000000001000000000000000000003d1601000400000000000000000000000000000000000000bf0c92018033faff0000faff0000c005000100fcffff1d230900189a401000600c887fc1839c110c00fafffaff1b1cc7711cc771ff0724f43f0080fcffff0e260108a9ff2fa9ff4575ff6575ff"
+     },
+     {
+      "bssid": "02:00:00:00:00:23",
+      "freq": 2412,
+      "signal": -7400,
+      "seen_ms": 160,
+      "ies": "00044e657439010882848b960c1218240301012d1aad0103ffff0000000000000000000001000000000000000000003d1601000400000000000000000000000000000000000000bf0c92018033faff0000faff0000c005000100fcffff1d230900189a401000600c887fc1839c110c00fafffaff1b1cc7711cc771ff0724f43f0080fcffff0e260008a9ff2fa9ff4575ff6575ff"
+     },
+     {
+      "bssid": "02:00:00:00:00:30",
+      "freq": 2412,
+      "signal": -7000,
+      "seen_ms": 20,
+      "ies": "0000010882848b968c1298240301012d1ae71903ffff0000000000000000000001000000000000000000003d16010000000000ffff0000000000000000000000000000bf0c92399933faff0000faff0000c005000100ffffff1d230900088a401002600c807d41811c100000fafffaff1b1cc7711cc771ff0724f03f0180ffff"
+     },
+     {
+      "bssid": "02:00:00:00:00:27",
+      "freq": 2412,
+      "signal": -7400,
+      "seen_ms": 30,
+      "ies": "00054e65743131010882848b960c1218240301012d1aed111bffff0000000000000000000001000000000000000000003d1601000400000000000000000000000000000000000000"
+     },
+     {
+      "bssid": "02:00:00:00:00:21",
+      "freq": 2412,
+      "signal": -7100,
+      "seen_ms": 20,
+      "ies": "0000010882848b960c1218240301012d1aad0103ffff0000000000000000000001000000000000000000003d1601000400000000000000000000000000000000000000bf0c92018033faff0000faff0000c005000100fcffff1d230900189a401000600c887fc1839c110c00fafffaff1b1cc7711cc771ff0724f43f0080fcffff0e260108a9ff2fa9ff4575ff6575ff"
+     },
+     {
+      "bssid": "02:00:00:00:00:25",
+      "freq": 2412,
+      "signal": -7000,
+      "seen_ms": 10,
+      "ies": "00054e65743130010882848b960c1218240301012d1aad0103ffff0000000000000000000001000000000000000000003d1601000400000000000000000000000000000000000000bf0c92018033faff0000faff0000c005000100fcffff1d230900189a401000600c887fc1839c110c00fafffaff1b1cc7711cc771ff0724f43f0080fcffff0e260008a9ff2fa9ff4575ff6575ff"
+     },
+     {
+      "bssid": "02:00:00:00:00:1e",
+      "freq": 2412,
+      "signal": -6000,
+      "seen_ms": 160,
+      "ies": "00044e657438010882848b961224486c0301012d1aef1917ffffffff000000000000000000000000000000000000003d1601000000000000000000000000000000000000000000"
+     },
+     {
+      "bssid": "02:00:00:00:00:1f",
+      "freq": 2412,
+      "signal": -8600,
+      "seen_ms": 10,
+      "ies": "00044e657435010882848b960c1218240301012d1aad0103ffff0000000000000000000001000000000000000000003d1601000000000000000000000000000000000000000000bf0c92018033faff0000faff0000c005000100fcffff1a230d00089a401000600c081cc1838c110c00fafffaff191cc771ff0724f43f0080fcffff0e260108a9ff2fa9ff4575ff6575ff"
+     },
+     {
+      "bssid": "02:00:00:00:00:26",
+      "freq": 2412,
+      "signal": -7400,
+      "seen_ms": 60,
+      "ies": "0000010882848b968c1298240301012d1ae71903ffff0000000000000000000001000000000000000000003d16010000000000ffff0000000000000000000000000000bf0c92399933faff0000faff0000c005000100ffffff1d230900088a401002600c807d41811c100000fafffaff1b1cc7711cc771ff0724f03f0180ffff"
+     },
+     {
+      "bssid": "02:00:00:00:00:24",
+      "freq": 2412,
+      "signal": -7300,
+      "seen_ms": 80,
+      "ies": "00054e65743130010882848b960c1218240301012d1aed111bffff0000000000000000000001000000000000000000003d1601000400000000000000000000000000000000000000"
+     },
+     {
+      "bssid": "02:00:00:00:00:1c",
+      "freq": 2412,
+      "signal": -8200,
+      "seen_ms": 100,
+      "ies": "0000010882848b960c1218240301012d1aad0103ffff0000000000000000000001000000000000000000003d1601000400000000000000000000000000000000000000bf0c92018033faff0000faff0000c005000100fcffff1a230d00089a401000600c081cc1838c110c00fafffaff191cc771ff0724f43f0080fcffff0e260108a9ff2fa9ff4575ff6575ff"
+     },
+     {
+      "bssid": "02:00:00:00:00:1d",
+      "freq": 2412,
+      "signal": -8100,
+      "seen_ms": 200,
+      "ies": "00044e657437010882848b960c1218240301012d1aad0103ffff0000000000000000000001000000000000000000003d1601000400000000000000000000000000000000000000bf0c92018033faff0000faff0000c005000100fcffff1a230d00089a401000600c081cc1838c110c00fafffaff191cc771ff0724f43f0080fcffff0e260108a9ff2fa9ff4575ff6575ff"
+     },
+     {
+      "bssid": "02:00:00:00:00:32",
+      "freq": 2412,
+      "signal": -8700,
+      "seen_ms": 930,
+      "ies": "0000010882848b968c1298240301012d1ae71903ffff0000000000000000000001000000000000000000003d16010000000000ffff0000000000000000000000000000bf0c92798173faff0000faff0000c005000100ffffff1a230900088a401002600c801d41810c100000fafffaff191cc771ff0724f03f0180ffff"
+     },
+     {
+      "bssid": "02:00:00:00:00:2d",
+      "freq": 2412,
+      "signal": -8500,
+      "seen_ms": 2240,
+      "ies": "00054e65743133010882848b962430486c0301012d1aad0903ffffffff000000000000000001000000000000000000003d1601000100000000000000000000000000000000000000ff1d230d01081a4010006040880f439d1c110a00aaffaaff1b1cc7711cc771ff0724f43f0026fcffff022723ff0e260b03a4ff27a4ff4243ff6232ffff0f6c9700e00103e01877001200444444ff066a4411000000"
+     },
+     {
+      "bssid": "02:00:00:00:00:2b",
+      "freq": 2412,
+      "signal": -8600,
+      "seen_ms": 80,
+      "ies": "0000010882848b962430486c0301012d1aad0903ffffffff000000000000000001000000000000000000003d1601000100000000000000000000000000000000000000ff1d230d01081a4010006040880f439d1c110a00aaffaaff1b1cc7711cc771ff0724f43f0026fcffff0227e3ff0e260b03a4ff27a4ff4243ff6232ffff0f6c9700e00103e01877001200444444ff066a0411000000"
+     },
+     {
+      "bssid": "02:00:00:00:00:2c",
+      "freq": 2412,
+      "signal": -8500,
+      "seen_ms": 190,
+      "ies": "0000010882848b962430486c0301012d1aad0903ffffffff000000000000000001000000000000000000003d1601000100000000000000000000000000000000000000ff1d230d01081a4010006040880f439d1c110a00aaffaaff1b1cc7711cc771ff0724f43f0026fcffff0227e3ff0e260b03a4ff27a4ff4243ff6232ffff0f6c9700e00103e01877001200444444ff066a0411000000"
+     },
+     {
+      "bssid": "02:00:00:00:00:2f",
+      "freq": 2412,
+      "signal": -8200,
+      "seen_ms": 310,
+      "ies": "0000010882848b968c1298240301012d1ae71903ffff0000000000000000000001000000000000000000003d16010000000000ffff0000000000000000000000000000bf0c92798173faff0000faff0000c005000100ffffff1a230900088a401002600c801d41810c100000fafffaff191cc771ff0724f03f0180ffff"
+     },
+     {
+      "bssid": "02:00:00:00:00:22",
+      "freq": 2412,
+      "signal": -8500,
+      "seen_ms": 3080,
+      "ies": "0000010882848b960c1218240301012d1aad0103ffff0000000000000000000001000000000000000000003d1601000000000000000000000000000000000000000000bf0c92018033faff0000faff0000c005000100fcffff1a230d00089a401000600c081cc1838c110c00fafffaff191cc771ff0724f43f0080fcffff0e260108a9ff2fa9ff4575ff6575ff"
+     },
+     {
+      "bssid": "02:00:00:00:00:2a",
+      "freq": 2412,
+      "signal": -8800,
+      "seen_ms": 10970,
+      "ies": "0000010882848b960c1218240301012d1aad0103ffff0000000000000000000001000000000000000000003d1601000400000000000000000000000000000000000000bf0c92018033faff0000faff0000c005000100fcffff1d230900189a401000600c887fc1839c110c00fafffaff1b1cc7711cc771ff0724f43f0080fcffff0e260108a9ff2fa9ff4575ff6575ff"
+     },
+     {
+      "bssid": "02:00:00:00:00:31",
+      "freq": 2412,
+      "signal": -8700,
+      "seen_ms": 2070,
+      "ies": "0000010882848b968c1298240301012d1ae71903ffff0000000000000000000001000000000000000000003d16010000000000ffff0000000000000000000000000000bf0c92399933faff0000faff0000c005000100ffffff1d230900088a401002600c807d41811c100000fafffaff1b1cc7711cc771ff0724f03f0180ffff"
+     },
+     {
+      "bssid": "02:00:00:00:00:33",
+      "freq": 2417,
+      "signal": -8300,
+      "seen_ms": 1110,
+      "ies": "00054e65743135010882848b961224486c0301022d1aec1117ffff0000010000000000000000000000000000000000003d1602000000000000000000000000000000000000000000"
+     }
+    ]
+   },
+   "survey": [
+    {
+     "freq": 2412,
+     "noise": -89,
+     "time": 344541332,
+     "busy": 210038722,
+     "in_use": true
+    },
+    {
+     "freq": 2417,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 2422,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 2427,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 2432,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 2437,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 2442,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 2447,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 2452,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 2457,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 2462,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 2467,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 2472,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    },
+    {
+     "freq": 2484,
+     "noise": null,
+     "time": 0,
+     "busy": 0,
+     "in_use": false
+    }
+   ]
+  }
+ ]
+}

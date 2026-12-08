@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field, ValidationError
 from apctl import __version__
 from apctl.alerts import Alert, AlertManager
 from apctl.client_actions import kick_client
+from apctl.config_diff import NETWORK_MARKER, config_diff
 from apctl.deploy_history import count_results, deploy_status, group_fingerprint, record_deploy
 from apctl.deploy_service import deploy_group
 from apctl.history import History
@@ -33,6 +34,8 @@ from apctl.firmware_service import (
 )
 from apctl.models import ALERT_CHANNELS, ClientInfo, RateLimit, RootConfig, SyslogTarget
 from apctl.ntp_service import ChronyManager
+from apctl import rf_api
+from apctl.rf_service import RfManager
 from apctl.stream_service import StreamManager
 from apctl.poll_service import poll_all
 from apctl.scripts_service import list_scripts
@@ -500,6 +503,45 @@ async def api_delete_client_info(request: Request, mac: str) -> dict:
     return {"ok": True}
 
 
+@router.get("/groups/{group_id}/config-diff")
+async def api_group_config_diff(
+    request: Request,
+    group_id: str,
+    host_id: str = Query(..., min_length=1),
+) -> dict:
+    """An AP's running Wi-Fi/network config against what this group deploys.
+
+    Read-only: runs ``uci show wireless`` and ``uci show network`` over SSH.
+    Rows pair the running config (left) with the controller's (right).
+    """
+    settings = get_settings(request)
+    cfg = get_store(request).load()
+    group = next((g for g in cfg.groups if g.id == group_id), None)
+    if group is None:
+        raise HTTPException(404, "Unknown group")
+    if host_id not in group.host:
+        raise HTTPException(400, "Host is not in this group")
+    host = next((h for h in cfg.hosts if h.id == host_id), None)
+    if host is None or not host.ipaddr or not host.username:
+        raise HTTPException(400, "Host has no address or username")
+    code, out, err = await ssh_exec(
+        f"uci show wireless; echo {NETWORK_MARKER}; uci show network",
+        user=host.username,
+        host=host.ipaddr,
+        port=host.port,
+        use_key=host.usekeyfile,
+        keyfile=Path(host.keyfile) if host.keyfile else None,
+        password=host.password,
+        cfg=_ssh_cfg(settings),
+    )
+    if code != 0:
+        detail = (err or out).strip()[-300:] or f"ssh exited {code}"
+        raise HTTPException(502, f"Could not read the AP config: {detail}")
+    wireless, _, network = out.partition(NETWORK_MARKER)
+    result = config_diff(cfg, group, host, wireless, network)
+    return {"host": host.id, "host_name": host.name or host.id, **result}
+
+
 @router.post("/hosts/{host_id}/ping")
 async def api_ping(request: Request, host_id: str) -> dict:
     cfg = get_store(request).load()
@@ -685,6 +727,20 @@ async def _scheduler(app: FastAPI) -> None:
         await asyncio.sleep(15)
 
 
+async def _rf_loop(app: FastAPI) -> None:
+    """Radio management, once a minute: neighbour reports, radar fallback
+    and the maintenance window (scan, plan, apply)."""
+    await asyncio.sleep(20)
+    while True:
+        try:
+            await app.state.rf.tick(app.state.store.load())
+        except asyncio.CancelledError:
+            break
+        except Exception:
+            log.exception("radio management error")
+        await asyncio.sleep(60)
+
+
 async def _alert_loop(app: FastAPI) -> None:
     """Re-evaluate duration conditions (AP offline, flapping, clock skew)."""
     manager: AlertManager = app.state.alerts
@@ -726,6 +782,13 @@ async def lifespan(app: FastAPI):
     app.state.telemetry.listeners.append(app.state.alerts.on_event)
     app.state.alert_task = asyncio.create_task(_alert_loop(app))
     app.state.ntp = ChronyManager(_state_dir(settings))
+    app.state.rf = RfManager(
+        bundle_path=settings.bundle_path,
+        state_dir=_state_dir(settings),
+        ssh_cfg=_ssh_cfg(settings),
+        event=app.state.telemetry.event,
+    )
+    app.state.rf_task = asyncio.create_task(_rf_loop(app))
     try:
         cfg = app.state.store.load()
         app.state.telemetry.aliases = {c.mac: c.alias for c in cfg.clients if c.alias}
@@ -737,13 +800,17 @@ async def lifespan(app: FastAPI):
     app.state.poll_task.cancel()
     app.state.maintenance_task.cancel()
     app.state.alert_task.cancel()
-    for task in (app.state.poll_task, app.state.maintenance_task, app.state.alert_task):
+    app.state.rf_task.cancel()
+    for task in (app.state.poll_task, app.state.maintenance_task, app.state.alert_task, app.state.rf_task):
         with contextlib.suppress(asyncio.CancelledError):
             await task
     await app.state.streams.stop_all()
     await app.state.ntp.stop()
     apply_syslog(SyslogTarget())
     app.state.history.close()
+
+
+router.include_router(rf_api.router)
 
 
 async def _limit_body_size(request: Request, call_next):

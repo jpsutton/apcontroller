@@ -23,8 +23,13 @@ AP Controller is released under the same **GNU GPLv3** license as the original.
 - JSON config file (no UCI on the controller): hosts, Wi‑Fi definitions, AP groups, global interval/path/columns, additional shell script text.
 - Scheduled polling over SSH with a single-process status collector; see [Status collection](#status-collection).
 - Deploy to groups (same JSON + `apcontroller-agent-setconfig` flow as `apcontroller-sendconfig`).
+- Config diff: an AP's running Wi‑Fi/network config next to what a group would deploy, side by side.
 - Per-device ping, activity log, and script execution.
 - Optional per-SSID band steering (usteer + 802.11k/v); see [Band steering](#band-steering).
+- Radio management: country, channel width and power for every AP, automatic
+  channel planning so that APs which hear each other use different channels,
+  optional transmit power control, 802.11k neighbour reports and optional
+  802.11r fast roaming; see [Radio management](#radio-management).
 - Time for the APs from the controller (an NTP relay by default), so APs need no internet route; see [Time (NTP)](#time-ntp).
 - Client IP addresses and host names from DHCP snooping on the APs, and the
   vendor from each client's MAC address; see [Client names and addresses](#client-names-and-addresses).
@@ -258,6 +263,82 @@ Caveats:
 - Clients make the final roaming decision. Steering only nudges them.
 - Agent messages (package installs, missing packages) appear under each host
   in the deploy output.
+
+## Radio management
+
+APs that broadcast the same SSIDs should not share a channel when they can
+hear each other: on a common channel they take turns, as if they were one AP.
+Clients roam between channels without trouble. The **Radio & channels** page
+and `/api/v1/rf` manage this.
+
+**Settings deployed with each group** (**Radio & channels → Per band**, and the
+per-AP pins in the radio table). Each value is only written when it differs, so
+an unchanged radio is not restarted:
+
+- **Country** (default `US`). It sets the legal channels and power. An AP
+  without one runs in the world domain, where 5 GHz channels 149–165 cannot
+  be used at all.
+- **Width** per band. *Keep AP's* leaves each AP's own. The htmode family
+  (HT/VHT/HE/EHT) is kept, so an AP is never asked for a mode it lacks.
+  Narrower channels leave more of them to separate APs: two 80 MHz APs fit
+  into the two non-DFS 80 MHz blocks of the US plan, while 40 MHz gives
+  four.
+- **Fixed channel** and **fixed power** per band, or per AP. The planner
+  leaves a fixed (pinned) radio alone.
+- **Radio on/off** per band, or per AP (for example, to turn off a 2.4 GHz
+  radio that only adds interference).
+
+**Channel planning.** Modes: `auto` (default), `recommend` and `off`.
+
+1. **Scan.** Each AP runs `share/apcontroller/apctl-rfscan.uc` over SSH, one
+   AP at a time. It reports the channels the radio may use (with their DFS
+   flags), the networks it heard and how busy each channel is. A real scan
+   takes each radio off its channel for a few tens of milliseconds per channel
+   scanned. Clients stay connected, so scans only run in the maintenance window
+   (default 03:00–05:00, controller local time; set `TZ` in a container) or
+   with **Scan now**. **Refresh** reads the same data without scanning.
+2. **Plan** (`backend/apctl/channel_plan.py`). The controller recognises its
+   own APs in the other APs' scans by their BSSIDs. Two radios on overlapping
+   channels cost more the louder they hear each other (relative to the
+   −82 dBm clear-channel threshold). Foreign networks and busy channels add
+   to a channel's cost. Moving a radio also costs a little, more with clients
+   on it. Starting from the current channels and from several greedy orders,
+   the planner improves the assignment one radio at a time and keeps the
+   cheapest. A plan is applied only when it lowers the cost by at least the
+   threshold (default 20%), or when a radio sits on a channel it may not use.
+   2.4 GHz uses only 1, 6 and 11 by default. DFS channels are off by default.
+3. **Apply** (`share/apcontroller/apctl-radio`). Each radio moves in turn. The
+   new channel is written to `/etc/config/wireless` and then switched live
+   with hostapd's `switch_chan` (a channel switch announcement), so most
+   clients follow without reconnecting. If that fails, or the target is a DFS
+   channel, the radio restarts (`wifi reload`). Each move is logged as a
+   `channel_changed` event; a failed one as `channel_change_failed`, which
+   alerts by default. A deploy never undoes a planned channel, because the
+   planner's choices are not part of the group's configuration.
+
+In mode `auto` the window runs scan, plan and apply once a day. In
+`recommend` it scans and plans, and **Apply plan** moves the radios. If a radio
+leaves a DFS channel the planner gave it (radar), the controller avoids that
+channel on that AP for 24 hours and logs `radar_fallback`.
+
+**Transmit power control** (off by default). It lowers a radio's power until
+its third-loudest managed neighbour hears it at the target level (default
+−70 dBm). A radio with fewer than three neighbours goes back to full power.
+Changes smaller than 3 dB are skipped. The power changes live (`iw ... set
+txpower`) and is saved in UCI.
+
+**802.11k neighbour reports** (on by default). Clients that support 802.11k
+ask the AP which other APs carry the SSID. usteer keeps those lists for
+steered SSIDs. For every other SSID, the controller enables 802.11k on deploy
+and keeps the lists in step itself (`rrm_nr_set` over the status SSH
+connection). Each BSS lists all other BSSes of the SSID: the other APs, and
+this AP's other bands.
+
+**802.11r fast roaming** (per SSID, off by default). Clients move between APs
+without a full WPA handshake. Every AP gets the same mobility domain, derived
+from the SSID; OpenWrt derives the key holders. Some older clients cannot
+join an SSID that offers 802.11r, so test before you turn it on for every
+SSID.
 
 ## Controller firmware image
 

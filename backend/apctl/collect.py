@@ -209,6 +209,42 @@ def _radios(per_if: dict[tuple[str, str], dict[str, Any]]) -> dict[str, dict[str
     return out
 
 
+# nl80211 channel width enum -> MHz (include/uapi/linux/nl80211.h).
+CHAN_WIDTH_MHZ = {0: 20, 1: 20, 2: 40, 3: 80, 4: 160, 5: 160, 13: 320}
+_HEX = re.compile(r"^[0-9a-f]{2,512}$")
+MAX_NR = 64
+
+
+def _nr_entry(v: Any) -> list[str] | None:
+    """One neighbour report entry: [bssid, ssid, hex report], or None."""
+    if not isinstance(v, list) or len(v) != 3 or not all(isinstance(x, str) for x in v):
+        return None
+    bssid, ssid, nr = _mac(v[0]), _text(v[1], 32), v[2].lower()
+    if not bssid or not _HEX.fullmatch(nr):
+        return None
+    return [bssid, ssid, nr]
+
+
+def _bss(vifs: dict[str, tuple[str, str]], bssids: dict[str, str], per_if: dict[tuple[str, str], dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """Per AP interface: SSID, band, BSSID and 802.11k neighbour report state.
+
+    ``own`` is the entry this BSS advertises for itself (rrm_nr_get_own) and
+    ``list`` what it currently hands to clients (rrm_nr_list); both are
+    absent when the AP did not answer (802.11k off, or an older collector).
+    """
+    out: dict[str, dict[str, Any]] = {}
+    for ifname, (ssid, band) in vifs.items():
+        row: dict[str, Any] = {"ssid": ssid, "band": band, "bssid": bssids.get(ifname, "")}
+        own = per_if.get(("rrm-own", ifname), {}).get("data")
+        if isinstance(own, dict) and _nr_entry(own.get("value")):
+            row["own"] = _nr_entry(own.get("value"))
+        lst = per_if.get(("rrm-list", ifname), {}).get("data")
+        if isinstance(lst, dict) and isinstance(lst.get("list"), list):
+            row["list"] = [e for e in (_nr_entry(x) for x in lst["list"][:MAX_NR]) if e]
+        out[ifname] = row
+    return out
+
+
 def _netdev(text: Any, vifs: dict[str, tuple[str, str]]) -> dict[str, dict[str, int]]:
     """/proc/net/dev counters for the wireless interfaces and the uplink.
 
@@ -291,7 +327,9 @@ def normalize(raw: Any, received_at: float) -> dict[str, Any] | None:
 
     # Access-point interfaces: ifname -> (ssid, band).
     vifs: dict[str, tuple[str, str]] = {}
+    bssids: dict[str, str] = {}
     channels: dict[str, set[int]] = {}
+    radio_info: dict[str, dict[str, int]] = {}
     ifaces = data("interfaces")
     for i in ifaces[:MAX_SECTIONS] if isinstance(ifaces, list) else []:
         if not isinstance(i, dict) or _int(i.get("iftype"), -1) != IFTYPE_AP:
@@ -301,11 +339,21 @@ def normalize(raw: Any, received_at: float) -> dict[str, Any] | None:
         if not isinstance(ifname, str) or fb is None:
             continue
         vifs[ifname] = (_text(i.get("ssid"), 32), fb[0])
+        bssids[ifname] = _mac(i.get("mac"))
         channels.setdefault(fb[0], set()).add(fb[1])
+        if fb[0] not in radio_info:
+            info = {"width": CHAN_WIDTH_MHZ.get(_int(i.get("channel_width"), -1), 0)}
+            # Transmit power in mBm (1/100 dBm).
+            if _int(i.get("wiphy_tx_power_level")) > 0:
+                info["txpower"] = _int(i.get("wiphy_tx_power_level")) // 100
+            radio_info[fb[0]] = info
     for band, chans in channels.items():
         out[f"channels{band}"] = " ".join(str(c) for c in sorted(chans))
 
     out["radios"] = _radios(per_if)
+    for band, info in radio_info.items():
+        out["radios"].setdefault(band, {"channel": min(channels[band]), "busy": 0, "noise": 0}).update(info)
+    out["bss"] = _bss(vifs, bssids, per_if)
     out["netdev"] = _netdev(data("netdev"), vifs)
 
     leases = _parse_leases(data("leases"))

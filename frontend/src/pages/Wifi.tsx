@@ -98,7 +98,7 @@ export default function WifiPage() {
             </div>
           )}
           {cfg.wifis.map((w) => {
-            const flags = [w.steering && "Band steering", w.isolate && "Isolated", w.hidden && "Hidden"].filter(Boolean);
+            const flags = [w.steering && "Band steering", w.fast_roaming && "802.11r", w.isolate && "Isolated", w.hidden && "Hidden"].filter(Boolean);
             return (
               <button
                 key={w.id}
@@ -319,6 +319,12 @@ function WifiEditor({
             help="usteer with 802.11k/v. The first deploy installs usteer and full wpad (needs package feeds); redeploy after a sysupgrade."
             checked={w.steering ?? false}
             onChange={(v) => set({ steering: v })}
+          />
+          <Switch
+            label="Fast roaming (802.11r)"
+            help="Clients move between APs without a full reconnect. Some older devices can’t join an SSID that offers it."
+            checked={w.fast_roaming ?? false}
+            onChange={(v) => set({ fast_roaming: v })}
           />
           <Switch label="Isolate clients" help="Stations on this SSID can’t reach each other" checked={w.isolate} onChange={(v) => set({ isolate: v })} />
           <Switch label="Hidden SSID" help="Don’t broadcast the network name" checked={w.hidden} onChange={(v) => set({ hidden: v })} />
