@@ -289,8 +289,10 @@ async def deploy_group(
             if verbose:
                 lines.append(f"{host.name} ({host.ipaddr}): ERROR\n")
             continue
-        code, agent_out, _ = await ssh_exec(
-            f"/tmp/apcontroller-agent-setconfig {remote_cmd_file}",
+        # The command file carries the PSKs: remove it whatever the agent does
+        # (it deletes it itself only when it gets to the end).
+        code, agent_out, agent_err = await ssh_exec(
+            f"/tmp/apcontroller-agent-setconfig {remote_cmd_file}; rc=$?; rm -f {remote_cmd_file}; exit $rc",
             user=host.username,
             host=host.ipaddr,
             port=host.port,
@@ -305,7 +307,15 @@ async def deploy_group(
         # disarm it; if the host never returns we leave it armed so the AP
         # restores the previous config on its own.
         armed_rollback = bool(host.trunk_port and doc["vlans"])
-        if armed_rollback:
+        if code != 0:
+            # The agent stopped part-way. Never disarm: if it had already
+            # armed the rollback, the AP restores its previous network config.
+            if verbose:
+                err = " ".join(agent_err.strip().splitlines()[-3:])[:300]
+                lines.append(
+                    f"{host.name} ({host.ipaddr}): ERROR (agent exit {code}){f': {err}' if err else ''}\n"
+                )
+        elif armed_rollback:
             ok = await _verify_and_disarm(
                 user=host.username,
                 host=host.ipaddr,
@@ -324,7 +334,7 @@ async def deploy_group(
                         f"host will auto-restore its previous config\n"
                     )
         elif verbose:
-            lines.append(f"{host.name} ({host.ipaddr}): {'OK' if code == 0 else 'ERROR'}\n")
+            lines.append(f"{host.name} ({host.ipaddr}): OK\n")
         if verbose:
             # Agent notes (package installs, skipped VLANs, ...), indented under the host.
             lines.extend(f"  {ln}\n" for ln in agent_out.splitlines() if ln.strip())
