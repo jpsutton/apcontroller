@@ -21,6 +21,7 @@ from typing import Any
 
 from apctl.deploy_service import build_deploy_document
 from apctl.models import Group, Host, RootConfig
+from apctl.rf_channels import htmode_width
 
 MAX_VALUE = 160
 NETWORK_MARKER = "--NETWORK--"
@@ -38,6 +39,8 @@ WIFI_FIELDS = (
     "macfilter",
     "maclist",
     "ieee80211k",
+    "ieee80211r",
+    "mobility_domain",
 )
 
 
@@ -95,10 +98,19 @@ def running_view(wireless: str, network: str, *, iface_names: set[str] | None = 
                 lines.append(f"wifi:{key}.key = {'set' if f.get('key') else 'unset'}")
             elif field == "mode":
                 lines.append(f"wifi:{key}.mode = {f.get('mode', '')}")
-            elif field in ("hidden", "isolate", "disabled", "ieee80211k"):
+            elif field in ("hidden", "isolate", "disabled", "ieee80211k", "ieee80211r"):
                 lines.append(f"wifi:{key}.{field} = {f.get(field, '0')}")
             else:
                 lines.append(f"wifi:{key}.{field} = {f.get(field, '')}")
+    for sec, f in wl.items():
+        if f.get("__type__") != "wifi-device":
+            continue
+        band = _band(f, sec)
+        lines.append(f"radio:{band}.country = {f.get('country', '')}")
+        lines.append(f"radio:{band}.channel = {f.get('channel', '')}")
+        lines.append(f"radio:{band}.width = {htmode_width(f.get('htmode', ''))}")
+        lines.append(f"radio:{band}.txpower = {f.get('txpower', '')}")
+        lines.append(f"radio:{band}.disabled = {f.get('disabled', '0')}")
     for sec, f in nw.items():
         typ = f.get("__type__")
         if typ == "bridge-vlan":
@@ -127,10 +139,24 @@ def desired_view(cfg: RootConfig, group: Group, host: Host) -> list[str]:
             "disabled": 0 if w["enabled"] else 1,
             "macfilter": w["macfilter"],
             "maclist": w["maclist"],
-            "ieee80211k": 1 if w["steering"] else 0,
+            "ieee80211k": 1 if w.get("rrm", w["steering"]) else 0,
         }
+        ft = w.get("ft") and str(w["encryption"]).startswith(("psk", "sae", "wpa"))
+        vals["ieee80211r"] = 1 if ft else 0
+        vals["mobility_domain"] = w.get("mobility_domain", "") if ft else ""
         for field, val in vals.items():
             lines.append(f"wifi:{key}.{field} = {val}")
+    # Radio options a deploy writes; 0/"" means it leaves them alone, and the
+    # channel planner's choices are not the group's configuration.
+    for r in doc.get("radios", []):
+        b = r["band"]
+        if r["country"]:
+            lines.append(f"radio:{b}.country = {r['country']}")
+        for field in ("channel", "width", "txpower"):
+            if r[field]:
+                lines.append(f"radio:{b}.{field} = {r[field]}")
+        if not r["enabled"]:
+            lines.append(f"radio:{b}.disabled = 1")
     if doc.get("trunk_port"):
         for v in doc["vlans"]:
             lines.append(f"bridge-vlan:{v['device']}.{v['tag']}.ports = {doc['trunk_port']}:t")
@@ -194,5 +220,11 @@ def config_diff(
     desired = desired_view(cfg, group, host)
     ifaces = {v.id for v in cfg.vlans if any(w.vlan == v.id for w in cfg.wifis if w.id in group.wifi)}
     running = running_view(wireless, network, iface_names=ifaces)
+    # Radio lines: only the bands this AP has, and on the AP side only the
+    # options the controller manages.
+    bands = {_key(x).split(".")[0] for x in running if x.startswith("radio:")}
+    desired = [x for x in desired if not x.startswith("radio:") or _key(x).split(".")[0] in bands]
+    wanted = {_key(x) for x in desired}
+    running = [x for x in running if not x.startswith("radio:") or _key(x) in wanted]
     rows, summary = side_by_side(running, desired)
     return {"rows": rows, "summary": summary}

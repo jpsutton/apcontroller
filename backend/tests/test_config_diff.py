@@ -166,3 +166,22 @@ def test_config_diff_api_ssh_failure(tmp_path: Path, monkeypatch) -> None:
         r = c.get("/api/v1/groups/g1/config-diff?host_id=ap1")
         assert r.status_code == 502
         assert "Connection refused" in r.json()["detail"]
+
+
+def test_radio_and_roaming_lines() -> None:
+    from apctl.models import BandPolicy
+
+    cfg = _cfg()
+    cfg.wifis[0].fast_roaming = True
+    cfg.rf.bands["5g"] = BandPolicy(width=40)
+    wireless = WIRELESS + "wireless.radio0.channel='36'\nwireless.radio0.htmode='HE80'\n"
+    d = config_diff(cfg, cfg.groups[0], cfg.hosts[0], wireless, NETWORK)
+    by_key = {(r["right"] or r["left"]).partition(" = ")[0]: r for r in d["rows"]}
+    # Country and width are managed; the planner's channel is not compared.
+    assert by_key["radio:5g.country"]["kind"] == "changed" and by_key["radio:5g.country"]["right"].endswith("= US")
+    assert by_key["radio:5g.width"]["left"].endswith("= 80") and by_key["radio:5g.width"]["right"].endswith("= 40")
+    assert "radio:5g.channel" not in by_key
+    # The AP has no 2.4/6 GHz radio: nothing is shown for them.
+    assert not any(k.startswith(("radio:2g", "radio:6g")) for k in by_key)
+    assert by_key["wifi:Office@5g.ieee80211r"]["right"].endswith("= 1")
+    assert by_key["wifi:Office@5g.mobility_domain"]["kind"] == "changed"
