@@ -6,6 +6,7 @@ import ClientsPage from "./pages/Clients";
 import DevicesPage from "./pages/Devices";
 import EventsPage from "./pages/Events";
 import GroupsPage from "./pages/Groups";
+import RadioPage from "./pages/Radio";
 import SettingsPage from "./pages/Settings";
 import VlansPage from "./pages/Vlans";
 import WifiPage from "./pages/Wifi";
@@ -18,6 +19,7 @@ const ROUTES = [
   { id: "events", label: "Events", icon: "events" },
   { id: "wifi", label: "Wi-Fi networks", icon: "wifi" },
   { id: "vlans", label: "VLANs", icon: "vlans" },
+  { id: "radio", label: "Radio & channels", icon: "ping" },
   { id: "groups", label: "Groups & deploy", icon: "groups" },
   { id: "settings", label: "Settings", icon: "settings" },
 ] as const satisfies readonly { id: string; label: string; icon: IconName }[];
@@ -231,6 +233,7 @@ export default function App() {
             {route === "events" && <EventsPage />}
             {route === "wifi" && <WifiPage />}
             {route === "vlans" && <VlansPage />}
+            {route === "radio" && <RadioPage />}
             {route === "groups" && <GroupsPage />}
             {route === "settings" && <SettingsPage />}
           </main>
