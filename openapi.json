@@ -1660,6 +1660,254 @@
           }
         }
       }
+    },
+    "/api/v1/rf": {
+      "get": {
+        "tags": [
+          "rf"
+        ],
+        "summary": "Api Rf",
+        "description": "Radios, who hears whom, foreign networks and the last plan.",
+        "operationId": "api_rf_api_v1_rf_get",
+        "parameters": [
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Api Rf Api V1 Rf Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rf/scan": {
+      "post": {
+        "tags": [
+          "rf"
+        ],
+        "summary": "Api Rf Scan",
+        "operationId": "api_rf_scan_api_v1_rf_scan_post",
+        "parameters": [
+          {
+            "name": "trigger",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Scan now (briefly takes each radio off its channel); false reads cached results",
+              "default": true,
+              "title": "Trigger"
+            },
+            "description": "Scan now (briefly takes each radio off its channel); false reads cached results"
+          },
+          {
+            "name": "host",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Host"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Api Rf Scan Api V1 Rf Scan Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rf/plan": {
+      "post": {
+        "tags": [
+          "rf"
+        ],
+        "summary": "Api Rf Plan",
+        "description": "Compute a channel plan from the last scans (changes nothing on the APs).",
+        "operationId": "api_rf_plan_api_v1_rf_plan_post",
+        "parameters": [
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Api Rf Plan Api V1 Rf Plan Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rf/apply": {
+      "post": {
+        "tags": [
+          "rf"
+        ],
+        "summary": "Api Rf Apply",
+        "description": "Apply the last plan. ``force`` also applies a plan held by hysteresis.",
+        "operationId": "api_rf_apply_api_v1_rf_apply_post",
+        "parameters": [
+          {
+            "name": "force",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Force"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Api Rf Apply Api V1 Rf Apply Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1747,6 +1995,37 @@
         "type": "object",
         "title": "ApSyslog",
         "description": "Remote syslog target pushed to the APs (empty host = leave them alone)."
+      },
+      "BandPolicy": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "channel": {
+            "type": "integer",
+            "maximum": 233.0,
+            "minimum": 0.0,
+            "title": "Channel",
+            "default": 0
+          },
+          "width": {
+            "type": "integer",
+            "title": "Width",
+            "default": 0
+          },
+          "txpower": {
+            "type": "integer",
+            "maximum": 36.0,
+            "minimum": 0.0,
+            "title": "Txpower",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "BandPolicy",
+        "description": "Radio settings for one band on every AP (per-AP overrides on Host)."
       },
       "ClientInfo": {
         "properties": {
@@ -2089,6 +2368,13 @@
             "type": "boolean",
             "title": "Dumb Ap",
             "default": true
+          },
+          "radios": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RadioOverride"
+            },
+            "type": "object",
+            "title": "Radios"
           }
         },
         "type": "object",
@@ -2182,6 +2468,32 @@
         "type": "object",
         "title": "ObservabilitySettings"
       },
+      "RadioOverride": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "channel": {
+            "type": "integer",
+            "maximum": 233.0,
+            "minimum": 0.0,
+            "title": "Channel",
+            "default": 0
+          },
+          "txpower": {
+            "type": "integer",
+            "maximum": 36.0,
+            "minimum": 0.0,
+            "title": "Txpower",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "RadioOverride",
+        "description": "Per-AP exceptions to the global radio settings for one band."
+      },
       "RateLimit": {
         "properties": {
           "down_kbps": {
@@ -2202,6 +2514,83 @@
         "type": "object",
         "title": "RateLimit",
         "description": "Traffic cap in kbit/s; 0 means no cap in that direction."
+      },
+      "RfSettings": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "title": "Mode",
+            "default": "auto"
+          },
+          "country": {
+            "type": "string",
+            "title": "Country",
+            "default": "US"
+          },
+          "allow_dfs": {
+            "type": "boolean",
+            "title": "Allow Dfs",
+            "default": false
+          },
+          "channels_2g": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Channels 2G"
+          },
+          "window_start": {
+            "type": "string",
+            "title": "Window Start",
+            "default": "03:00"
+          },
+          "window_end": {
+            "type": "string",
+            "title": "Window End",
+            "default": "05:00"
+          },
+          "min_improvement_pct": {
+            "type": "integer",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Min Improvement Pct",
+            "default": 20
+          },
+          "tx_power_control": {
+            "type": "boolean",
+            "title": "Tx Power Control",
+            "default": false
+          },
+          "tx_target_dbm": {
+            "type": "integer",
+            "maximum": -50.0,
+            "minimum": -90.0,
+            "title": "Tx Target Dbm",
+            "default": -70
+          },
+          "tx_min_dbm": {
+            "type": "integer",
+            "maximum": 30.0,
+            "minimum": 1.0,
+            "title": "Tx Min Dbm",
+            "default": 8
+          },
+          "neighbor_reports": {
+            "type": "boolean",
+            "title": "Neighbor Reports",
+            "default": true
+          },
+          "bands": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/BandPolicy"
+            },
+            "type": "object",
+            "title": "Bands"
+          }
+        },
+        "type": "object",
+        "title": "RfSettings",
+        "description": "Radio management: regulatory domain, channel planning, power, roaming.\n\nmode off       -- the controller sets only the country and the fixed\n                  values below; it never scans or moves channels.\nmode recommend -- scans and plans in the maintenance window; an operator\n                  applies the plan.\nmode auto      -- scans, plans and applies in the maintenance window."
       },
       "RootConfig": {
         "properties": {
@@ -2252,6 +2641,9 @@
           },
           "observability": {
             "$ref": "#/components/schemas/ObservabilitySettings"
+          },
+          "rf": {
+            "$ref": "#/components/schemas/RfSettings"
           },
           "clients": {
             "items": {
@@ -2479,6 +2871,11 @@
           "steering": {
             "type": "boolean",
             "title": "Steering",
+            "default": false
+          },
+          "fast_roaming": {
+            "type": "boolean",
+            "title": "Fast Roaming",
             "default": false
           },
           "network": {
