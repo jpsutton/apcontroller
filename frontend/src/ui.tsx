@@ -307,25 +307,90 @@ export interface ChartSeries {
 
 const CHART_COLORS = ["var(--accent)", "#e3a36f", "#6fbf8f", "#c98ad4", "#d46f6f"];
 
+/** A round step that splits `span` into at most about `parts` parts: 1, 2, 2.5 or 5 × 10^n. */
+function niceStep(span: number, integer: boolean, parts: number): number {
+  const raw = span / parts;
+  if (!(raw > 0)) return 1;
+  const p = 10 ** Math.floor(Math.log10(raw));
+  const m = raw / p;
+  const steps = integer ? [1, 2, 5, 10] : [1, 2, 2.5, 5, 10];
+  const step = (steps.find((c) => c >= m - 1e-9) ?? 10) * p;
+  return integer ? Math.max(1, Math.round(step)) : step;
+}
+
+/** Round y-axis bounds and the tick values between them. */
+function yAxis(lo: number, hi: number, fixedLo: boolean, fixedHi: boolean, integer: boolean, parts: number) {
+  if (hi <= lo) hi = lo + (integer ? 4 : 1);
+  const step = niceStep(hi - lo, integer, parts);
+  const a = fixedLo ? lo : Math.floor(lo / step + 1e-9) * step;
+  const b = fixedHi ? hi : Math.ceil(hi / step - 1e-9) * step;
+  const ticks: number[] = [];
+  for (let v = a; v <= b + step * 1e-6; v += step) ticks.push(Number(v.toFixed(10)));
+  return { lo: a, hi: b, ticks };
+}
+
+const TIME_STEPS = [60, 300, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 2 * 86400, 7 * 86400, 14 * 86400];
+
+/** Tick times on local clock boundaries (quarter hours, midnights, …), at most about seven. */
+function timeTicks(x0: number, x1: number): { ts: number; label: string }[] {
+  const span = x1 - x0;
+  if (!(span > 0)) return [];
+  const step = TIME_STEPS.find((s) => span / s <= 7) ?? 30 * 86400;
+  const day = new Date(x0 * 1000);
+  day.setHours(0, 0, 0, 0);
+  const out: number[] = [];
+  if (step < 86400) {
+    const base = day.getTime() / 1000;
+    for (let t = base + Math.ceil((x0 - base) / step) * step; t <= x1; t += step) out.push(t);
+  } else {
+    // Whole days, stepped with Date so DST changes don't drift off midnight.
+    while (day.getTime() / 1000 < x0) day.setDate(day.getDate() + 1);
+    for (; day.getTime() / 1000 <= x1; day.setDate(day.getDate() + step / 86400)) out.push(day.getTime() / 1000);
+  }
+  return out.map((ts) => {
+    const d = new Date(ts * 1000);
+    const midnight = d.getHours() === 0 && d.getMinutes() === 0;
+    let label: string;
+    if (step < 86400 && !midnight) label = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    else if (span <= 8 * 86400) label = `${d.toLocaleDateString([], { weekday: "short" })} ${d.getDate()}`;
+    else label = d.toLocaleDateString([], { month: "short", day: "numeric" });
+    return { ts, label };
+  });
+}
+
+const fmtTick = (v: number) => String(Number(v.toFixed(2)));
+
 /**
- * Small multi-series time chart (SVG, no dependency). x spans the union of the
- * series' timestamps, y the union of their values; hovering shows the nearest
- * sample of each series.
+ * Small multi-series time chart (SVG, no dependency) with labelled axes.
+ * x spans [xMin, xMax] when given (the selected range), else the union of the
+ * series' timestamps; y is rounded out to tidy ticks and starts at 0 for data
+ * that never goes negative. Hovering shows the nearest sample of each series.
  */
 export function LineChart({
   series,
   height = 120,
   label,
   format = (v) => String(Math.round(v * 10) / 10),
+  tickFormat = fmtTick,
   yMin,
   yMax,
+  xMin,
+  xMax,
+  integer = false,
 }: {
   series: ChartSeries[];
   height?: number;
   label: string;
+  /** Formats values in the legend and hover readout. */
   format?: (v: number) => string;
+  /** Formats y-axis tick labels; keep them short. */
+  tickFormat?: (v: number) => string;
   yMin?: number;
   yMax?: number;
+  xMin?: number;
+  xMax?: number;
+  /** Whole-number data (counts): ticks never fall between integers. */
+  integer?: boolean;
 }) {
   const [hover, setHover] = useState<number | null>(null);
   const W = 600;
@@ -334,15 +399,22 @@ export function LineChart({
   const all = series.flatMap((s) => s.points);
   if (all.length === 0) return <p className="muted chart-empty">No history yet</p>;
   const xs = all.map((p) => p.ts);
-  const x0 = Math.min(...xs);
-  const x1 = Math.max(...xs);
+  const x0 = xMin ?? Math.min(...xs);
+  const x1 = xMax ?? Math.max(...xs);
   const vs = all.map((p) => p.v);
-  const lo = yMin ?? Math.min(...vs);
-  const hi = yMax ?? Math.max(...vs);
-  const ySpan = hi - lo || 1;
+  const dataLo = Math.min(...vs);
+  const y = yAxis(yMin ?? (dataLo >= 0 ? 0 : dataLo), yMax ?? Math.max(...vs), yMin != null, yMax != null, integer, H >= 100 ? 5 : 3);
+  const lo = y.lo;
+  const ySpan = y.hi - lo || 1;
   const xSpan = x1 - x0 || 1;
   const px = (ts: number) => PAD + ((ts - x0) / xSpan) * (W - PAD * 2);
   const py = (v: number) => H - PAD - ((v - lo) / ySpan) * (H - PAD * 2);
+  const xTicks = timeTicks(x0, x1).filter((t) => {
+    const f = (t.ts - x0) / xSpan;
+    return f > 0.03 && f < 0.97;
+  });
+  const yLabels = y.ticks.map(tickFormat);
+  const widest = yLabels.reduce((a, b) => (b.length > a.length ? b : a), "");
   const nearest = (s: ChartSeries, ts: number): ChartPoint | undefined =>
     s.points.reduce<ChartPoint | undefined>(
       (best, p) => (best === undefined || Math.abs(p.ts - ts) < Math.abs(best.ts - ts) ? p : best),
@@ -351,33 +423,55 @@ export function LineChart({
   const hoverTs = hover == null ? null : x0 + ((hover - PAD) / (W - PAD * 2)) * xSpan;
   return (
     <div className="chart">
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        preserveAspectRatio="none"
-        role="img"
-        aria-label={label}
-        onMouseMove={(e) => {
-          const r = e.currentTarget.getBoundingClientRect();
-          setHover(PAD + ((e.clientX - r.left) / r.width) * (W - PAD * 2));
-        }}
-        onMouseLeave={() => setHover(null)}
-      >
-        {[0.25, 0.5, 0.75].map((f) => (
-          <line key={f} x1={PAD} x2={W - PAD} y1={PAD + f * (H - PAD * 2)} y2={PAD + f * (H - PAD * 2)} className="chart-grid" />
-        ))}
-        {series.map((s, i) => (
-          <polyline
-            key={s.label}
-            className="chart-line"
-            points={s.points.map((p) => `${px(p.ts)},${py(p.v)}`).join(" ")}
-            style={{ stroke: s.color ?? CHART_COLORS[i % CHART_COLORS.length] }}
-            vectorEffect="non-scaling-stroke"
-          />
-        ))}
-        {hoverTs != null && (
-          <line x1={hover ?? 0} x2={hover ?? 0} y1={PAD} y2={H - PAD} className="chart-cursor" vectorEffect="non-scaling-stroke" />
-        )}
-      </svg>
+      <div className="chart-plot">
+        <div className="chart-y" aria-hidden="true">
+          <span className="chart-y-sizer">{widest}</span>
+          {y.ticks.map((v, i) => (
+            <span key={v} style={{ top: `${(py(v) / H) * 100}%` }}>
+              {yLabels[i]}
+            </span>
+          ))}
+        </div>
+        <svg
+          viewBox={`0 0 ${W} ${H}`}
+          preserveAspectRatio="none"
+          role="img"
+          aria-label={`${label}, ${yLabels[0]} to ${yLabels[yLabels.length - 1]}, ${new Date(x0 * 1000).toLocaleString()} to ${new Date(x1 * 1000).toLocaleString()}`}
+          style={{ height: H }}
+          onMouseMove={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            setHover(PAD + ((e.clientX - r.left) / r.width) * (W - PAD * 2));
+          }}
+          onMouseLeave={() => setHover(null)}
+        >
+          {y.ticks.slice(1, -1).map((v) => (
+            <line key={`y${v}`} x1={PAD} x2={W - PAD} y1={py(v)} y2={py(v)} className="chart-grid" vectorEffect="non-scaling-stroke" />
+          ))}
+          {xTicks.map((t) => (
+            <line key={`x${t.ts}`} x1={px(t.ts)} x2={px(t.ts)} y1={PAD} y2={H - PAD} className="chart-grid" vectorEffect="non-scaling-stroke" />
+          ))}
+          {series.map((s, i) => (
+            <polyline
+              key={s.label}
+              className="chart-line"
+              points={s.points.map((p) => `${px(p.ts)},${py(p.v)}`).join(" ")}
+              style={{ stroke: s.color ?? CHART_COLORS[i % CHART_COLORS.length] }}
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+          {hoverTs != null && (
+            <line x1={hover ?? 0} x2={hover ?? 0} y1={PAD} y2={H - PAD} className="chart-cursor" vectorEffect="non-scaling-stroke" />
+          )}
+        </svg>
+        <span />
+        <div className="chart-x" aria-hidden="true">
+          {xTicks.map((t) => (
+            <span key={t.ts} style={{ left: `${(px(t.ts) / W) * 100}%` }}>
+              {t.label}
+            </span>
+          ))}
+        </div>
+      </div>
       <div className="chart-legend">
         {series.map((s, i) => {
           const p = hoverTs == null ? s.points[s.points.length - 1] : nearest(s, hoverTs);
