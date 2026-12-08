@@ -97,3 +97,32 @@ def test_neighbour_reports_and_fast_roaming() -> None:
     # Same mobility domain for the SSID on every AP and band: 4 hex digits.
     (md,) = {w["mobility_domain"] for w in mgmt}
     assert len(md) == 4 and int(md, 16) >= 0
+
+
+def test_deploy_reports_agent_failure(tmp_path, monkeypatch) -> None:
+    import asyncio
+
+    import apctl.deploy_service as D
+    from apctl.ssh_runner import SshConfig
+
+    cmds: list[str] = []
+
+    async def fake_scp(*a, **kw):
+        return 0, "", ""
+
+    async def fake_ssh(cmd, **kw):
+        cmds.append(cmd)
+        return 2, "", "/tmp/apcontroller-agent-setconfig: line 527: can't create : nonexistent directory\n"
+
+    monkeypatch.setattr(D, "scp_upload", fake_scp)
+    monkeypatch.setattr(D, "ssh_exec", fake_ssh)
+    cfg = _cfg()
+    cfg.hosts[0].name = "ap"
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    out = asyncio.run(D.deploy_group(cfg, cfg.groups[0], bundle_path=bundle, state_dir=tmp_path, ssh_cfg=SshConfig(), verbose=True))
+    assert "ERROR (agent exit 2)" in out and "can't create" in out
+    # No disarm attempt (the VLAN rollback must stay armed) and the PSK-bearing
+    # command file is removed on the AP whatever the agent did.
+    assert len(cmds) == 1
+    assert "rm -f /tmp/cmds-group1" in cmds[0]
