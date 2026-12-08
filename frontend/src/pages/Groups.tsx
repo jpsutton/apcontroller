@@ -1,8 +1,8 @@
-import { useState } from "react";
-import { apiPostJson } from "../api";
+import { useCallback, useEffect, useState } from "react";
+import { apiGet, apiPostJson } from "../api";
 import { useData } from "../data";
 import { fmtAgo, fmtDate, hostLineState, nextId } from "../format";
-import type { Group, Host } from "../types";
+import type { ConfigDiff, Group, Host } from "../types";
 import { Console, Dialog, Empty, errMsg, Icon, Switch, useUi } from "../ui";
 
 type StepState = "ok" | "fail" | "run" | "skip";
@@ -69,6 +69,7 @@ export default function GroupsPage() {
   const { confirm, toast } = useUi();
   const [run, setRun] = useState<Run | null>(null);
   const [editing, setEditing] = useState<{ g: Group; isNew: boolean } | null>(null);
+  const [diffGroup, setDiffGroup] = useState<Group | null>(null);
 
   const iv = cfg.global.interval;
   const now = Math.floor(Date.now() / 1000);
@@ -238,6 +239,16 @@ export default function GroupsPage() {
                       </button>
                       <button
                         type="button"
+                        className="btn btn-icon"
+                        aria-label={`Config diff for ${g.name || g.id}`}
+                        title="Running config vs controller config"
+                        disabled={!deployable(g)}
+                        onClick={() => setDiffGroup(g)}
+                      >
+                        <Icon name="diff" />
+                      </button>
+                      <button
+                        type="button"
                         className="btn btn-primary"
                         disabled={busy || !deployable(g)}
                         onClick={() => void askDeploy([g])}
@@ -342,6 +353,8 @@ export default function GroupsPage() {
         </div>
       )}
 
+      {diffGroup && <ConfigDiffDialog group={diffGroup} onClose={() => setDiffGroup(null)} />}
+
       {editing && (
         <GroupEditor
           initial={editing.g}
@@ -362,6 +375,131 @@ export default function GroupsPage() {
         />
       )}
     </div>
+  );
+}
+
+const DIFF_KINDS = [
+  ["changed", "Changed"],
+  ["removed", "Only on the AP"],
+  ["added", "Only in the controller"],
+  ["same", "Same"],
+] as const;
+
+function ConfigDiffDialog({ group, onClose }: { group: Group; onClose: () => void }) {
+  const { cfg } = useData();
+  const targets = group.host
+    .map((id) => cfg.hosts.find((h) => h.id === id))
+    .filter((h): h is Host => !!h && h.enabled && !!h.ipaddr);
+  const [hostId, setHostId] = useState(targets[0]?.id ?? "");
+  const [diff, setDiff] = useState<ConfigDiff | null>(null);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => {
+    if (!hostId) return;
+    setBusy(true);
+    setErr("");
+    apiGet<ConfigDiff>(
+      `/api/v1/groups/${encodeURIComponent(group.id)}/config-diff?host_id=${encodeURIComponent(hostId)}`,
+    )
+      .then((r) => setDiff(r))
+      .catch((e: unknown) => {
+        setDiff(null);
+        setErr(errMsg(e));
+      })
+      .finally(() => setBusy(false));
+  }, [group.id, hostId]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const changes = diff ? diff.summary.changed + diff.summary.removed + diff.summary.added : 0;
+
+  return (
+    <Dialog
+      open
+      wide
+      title={`Config diff · ${group.name || group.id}`}
+      onClose={onClose}
+      footer={
+        <>
+          <span className="hint" style={{ marginRight: "auto" }}>
+            Left: running on the AP · Right: what this group deploys
+          </span>
+          <button type="button" className="btn" onClick={load} disabled={busy || !hostId}>
+            {busy ? <span className="spinner" aria-hidden="true" /> : <Icon name="refresh" />}
+            Refresh
+          </button>
+          <button type="button" className="btn" onClick={onClose}>
+            Close
+          </button>
+        </>
+      }
+    >
+      <div className="stack" style={{ gap: 12 }}>
+        <div className="row" style={{ gap: 10, flexWrap: "wrap" }}>
+          <label className="row" style={{ fontSize: "0.8125rem", color: "var(--muted)" }}>
+            Access point
+            <select
+              className="input"
+              style={{ width: "auto", minHeight: 38 }}
+              value={hostId}
+              onChange={(e) => setHostId(e.target.value)}
+            >
+              {targets.map((h) => (
+                <option key={h.id} value={h.id}>
+                  {h.name || h.id}
+                </option>
+              ))}
+            </select>
+          </label>
+          {diff && (
+            <div className="chips">
+              {DIFF_KINDS.map(([k, label]) => (
+                <span key={k} className={`chip chip-sq diff-${k}`}>
+                  {label} {diff.summary[k]}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {targets.length === 0 ? (
+          <Empty title="No reachable access points">Add an enabled access point with an address to this group.</Empty>
+        ) : err ? (
+          <p className="err">{err}</p>
+        ) : busy && !diff ? (
+          <span className="hint">Reading the AP config…</span>
+        ) : diff ? (
+          <>
+            {changes === 0 && <p className="hint">The AP’s running config matches what this group deploys.</p>}
+            <div className="diff-wrap" tabIndex={0} aria-label="Config diff">
+              <table className="diff">
+                <thead>
+                  <tr>
+                    <th aria-label="Line" />
+                    <th>Running on {diff.host_name}</th>
+                    <th aria-label="Line" />
+                    <th>Controller</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {diff.rows.map((r, i) => (
+                    <tr key={i} className={`d-${r.kind}`}>
+                      <td className="ln">{r.ln ?? ""}</td>
+                      <td className="side left">{r.left ?? ""}</td>
+                      <td className="ln">{r.rn ?? ""}</td>
+                      <td className="side right">{r.right ?? ""}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ) : null}
+      </div>
+    </Dialog>
   );
 }
 
