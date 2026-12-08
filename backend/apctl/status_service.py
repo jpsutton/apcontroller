@@ -37,6 +37,12 @@ def _load_agent(data_path: Path) -> dict[str, Any]:
         return {}
 
 
+def cached_status(host: Host, state_dir: Path) -> dict[str, Any]:
+    """The last parsed status document of ``host`` ({} when there is none)."""
+    path = confine_path(state_dir, f"{host.ipaddr}-{host.id}")
+    return _load_agent(path) if path.is_file() else {}
+
+
 def _load_poll_state(path: Path) -> dict[str, Any] | None:
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
@@ -99,6 +105,7 @@ def build_host_payload(
             "channels5g",
             "channels6g",
             "capabilities",
+            "radios",
         ):
             if key in agent and agent[key] is not None:
                 payload[key] = agent[key]
