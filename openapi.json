@@ -1309,6 +1309,74 @@
         }
       }
     },
+    "/api/v1/groups/{group_id}/config-diff": {
+      "get": {
+        "summary": "Api Group Config Diff",
+        "description": "An AP's running Wi-Fi/network config against what this group deploys.\n\nRead-only: runs ``uci show wireless`` and ``uci show network`` over SSH.\nRows pair the running config (left) with the controller's (right).",
+        "operationId": "api_group_config_diff_api_v1_groups__group_id__config_diff_get",
+        "parameters": [
+          {
+            "name": "group_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Group Id"
+            }
+          },
+          {
+            "name": "host_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Host Id"
+            }
+          },
+          {
+            "name": "x-api-key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Api Group Config Diff Api V1 Groups  Group Id  Config Diff Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/hosts/{host_id}/ping": {
       "post": {
         "summary": "Api Ping",

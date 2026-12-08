@@ -259,6 +259,24 @@ export interface ClientRoam {
 
 export type EventSeverity = "info" | "warning" | "error";
 
+export type DiffKind = "same" | "changed" | "removed" | "added";
+
+/** One row of the running-vs-controller config diff (left = AP, right = controller). */
+export interface DiffRow {
+  left: string | null;
+  right: string | null;
+  ln: number | null;
+  rn: number | null;
+  kind: DiffKind;
+}
+
+export interface ConfigDiff {
+  host: string;
+  host_name: string;
+  rows: DiffRow[];
+  summary: Record<DiffKind, number>;
+}
+
 export interface ControllerEvent {
   id: number;
   ts: number;

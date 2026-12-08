@@ -23,6 +23,7 @@ AP Controller is released under the same **GNU GPLv3** license as the original.
 - JSON config file (no UCI on the controller): hosts, Wi‑Fi definitions, AP groups, global interval/path/columns, additional shell script text.
 - Scheduled polling over SSH with a single-process status collector; see [Status collection](#status-collection).
 - Deploy to groups (same JSON + `apcontroller-agent-setconfig` flow as `apcontroller-sendconfig`).
+- Config diff: an AP's running Wi‑Fi/network config next to what a group would deploy, side by side.
 - Per-device ping, activity log, and script execution.
 - Optional per-SSID band steering (usteer + 802.11k/v); see [Band steering](#band-steering).
 - Time for the APs from the controller (an NTP relay by default), so APs need no internet route; see [Time (NTP)](#time-ntp).
