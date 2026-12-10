@@ -219,11 +219,19 @@ export default function RadioPage() {
               </button>
             </div>
           </div>
-          {p.hold && p.proposed.length > 0 && (
-            <p className="hint">
-              The plan would improve interference by {p.improvement_pct}%, below the {rf.min_improvement_pct}% threshold, so the
-              current channels stay.
-            </p>
+          {p.bands && Object.entries(p.bands).some(([, b]) => b.proposed > 0) && (
+            <ul className="hint">
+              {Object.entries(p.bands)
+                .filter(([, b]) => b.proposed > 0)
+                .map(([band, b]) => (
+                  <li key={band}>
+                    {bandLabel(band)}: {b.proposed} move{b.proposed === 1 ? "" : "s"}, interference {b.cost_current ?? "–"} →{" "}
+                    {b.cost_planned}
+                    {b.cost_current !== null && ` (${b.improvement_pct}% better)`}
+                    {b.hold && `: kept, below the ${rf.min_improvement_pct}% threshold`}
+                  </li>
+                ))}
+            </ul>
           )}
           {!p.proposed.length && !Object.keys(p.power).length && <p className="hint">Every radio is already on its best channel.</p>}
           {p.conflicts.length > 0 && (
@@ -339,7 +347,10 @@ export default function RadioPage() {
                     {list.map((f) => (
                       <tr key={f.bssid}>
                         <td>{f.ssid || <span className="muted">(hidden)</span>}</td>
-                        <td className="mono">{f.bssid}</td>
+                        <td className="mono">
+                          {f.bssid}
+                          {f.bssids && f.bssids > 1 ? <span className="hint"> +{f.bssids - 1}</span> : null}
+                        </td>
                         <td>
                           ch {f.channel} · {f.width} MHz
                         </td>

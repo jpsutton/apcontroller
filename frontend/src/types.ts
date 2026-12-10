@@ -279,6 +279,8 @@ export interface RfPlan {
   conflicts: { a: string; b: string; band: string; channels: number[]; rssi: number }[];
   applied_at: number;
   results?: RfApplyResult[];
+  /** Per band: each band is planned and held against the threshold alone. */
+  bands?: Record<string, { cost_current: number | null; cost_planned: number; improvement_pct: number; hold: boolean; proposed: number }>;
 }
 
 export interface RfForeign {
@@ -287,6 +289,8 @@ export interface RfForeign {
   channel: number;
   width: number;
   signal: number;
+  /** BSSIDs merged into this entry (one radio broadcasting several SSIDs). */
+  bssids?: number;
 }
 
 export interface RfOverview {

@@ -123,6 +123,59 @@ def foreign_span(band: str, channel: int, width: int, sec: int = 0):
     return span_of(band, channel, width) or span_of(band, channel, 20)
 
 
+# -- foreign networks -----------------------------------------------------------
+
+# BSSIDs of one access point radio heard within this many dB of each other.
+SAME_RADIO_DB = 4
+
+
+def _related_macs(a: str, b: str) -> bool:
+    """True when two BSSIDs look like virtual interfaces of one radio.
+
+    Vendors derive the extra BSSIDs of a radio from its base address: by
+    changing the first octet (locally administered variants), the last
+    nibble or octet, or a middle octet. Matching on five of six octets, or on
+    the last two, covers the common schemes.
+    """
+    x, y = a.split(":"), b.split(":")
+    return x[1:] == y[1:] or x[:5] == y[:5] or x[4:] == y[4:]
+
+
+def group_foreign(seen: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Merge the BSSIDs of each foreign radio into one entry.
+
+    An access point that broadcasts four SSIDs shows up as four BSSIDs on the
+    same channel at the same level; it is still one transmitter, and must
+    count once. Entries are merged when they share channel and width, are
+    within ``SAME_RADIO_DB`` of each other, and have related MACs. Each result
+    keeps the loudest level, the SSIDs it carries and how many BSSIDs it had.
+    """
+    n = len(seen)
+    parent = list(range(n))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i in range(n):
+        for j in range(i + 1, n):
+            a, b = seen[i], seen[j]
+            if (a["channel"], a["width"]) == (b["channel"], b["width"]) \
+                    and abs(a["signal"] - b["signal"]) <= SAME_RADIO_DB and _related_macs(a["bssid"], b["bssid"]):
+                parent[find(i)] = find(j)
+    groups: dict[int, list[dict[str, Any]]] = {}
+    for i in range(n):
+        groups.setdefault(find(i), []).append(seen[i])
+    out = []
+    for members in groups.values():
+        loudest = max(members, key=lambda m: m["signal"])
+        ssids = sorted({m["ssid"] for m in members if m.get("ssid")})
+        out.append({**loudest, "ssid": ", ".join(ssids), "bssids": len(members)})
+    return sorted(out, key=lambda f: -f["signal"])
+
+
 # -- report parsing -----------------------------------------------------------
 
 
@@ -379,6 +432,7 @@ def build_inputs(
                     heard[(key, other)] = max(heard.get((key, other), -200.0), float(s["signal"]))
             else:
                 foreign.setdefault(key, []).append(s)
+    foreign = {k: group_foreign(v) for k, v in foreign.items()}
 
     weights: dict[frozenset[str], float] = {}
     keys = sorted(views)
