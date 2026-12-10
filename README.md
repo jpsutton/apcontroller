@@ -301,11 +301,14 @@ an unchanged radio is not restarted:
    own APs in the other APs' scans by their BSSIDs. Two radios on overlapping
    channels cost more the louder they hear each other (relative to the
    −82 dBm clear-channel threshold). Foreign networks and busy channels add
-   to a channel's cost. Moving a radio also costs a little, more with clients
+   to a channel's cost. A foreign access point that broadcasts several SSIDs
+   counts once: BSSIDs on the same channel, at the same level and with
+   related MAC addresses are merged into one radio. Moving a radio also costs a little, more with clients
    on it. Starting from the current channels and from several greedy orders,
    the planner improves the assignment one radio at a time and keeps the
-   cheapest. A plan is applied only when it lowers the cost by at least the
-   threshold (default 20%), or when a radio sits on a channel it may not use.
+   cheapest. Each band is planned and judged on its own: a band's moves are
+   applied only when they lower that band's cost by at least the threshold
+   (default 20%), or when a radio sits on a channel it may not use.
    2.4 GHz uses only 1, 6 and 11 by default. DFS channels are off by default.
 3. **Apply** (`share/apcontroller/apctl-radio`). Each radio moves in turn. The
    new channel is written to `/etc/config/wireless` and then switched live

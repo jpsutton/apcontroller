@@ -186,15 +186,40 @@ class RfManager:
     def make_plan(self, cfg: RootConfig) -> dict[str, Any]:
         """Compute (and store) a channel plan, plus power when that is on."""
         inp = self.inputs(cfg)
-        plan = plan_channels(inp.plan_radios, inp.weights)
-        hold = keep_current(plan, cfg.rf.min_improvement_pct)
+        # Bands do not interfere with each other, so each is planned, and
+        # judged against the improvement threshold, on its own: a big gain on
+        # one band must not carry a marginal move on another.
+        bands: dict[str, dict[str, Any]] = {}
+        assignment: dict[str, int] = {}
+        changes: list[dict[str, Any]] = []
+        proposed: list[dict[str, Any]] = []
+        for band in sorted({r.band for r in inp.plan_radios}):
+            p = plan_channels([r for r in inp.plan_radios if r.band == band], inp.weights)
+            held = keep_current(p, cfg.rf.min_improvement_pct)
+            bands[band] = {
+                "cost_current": p.cost_current,
+                "cost_planned": p.cost_planned,
+                "improvement_pct": p.improvement_pct,
+                "hold": held,
+                "proposed": len(p.changes),
+            }
+            proposed += p.changes
+            if not held:
+                changes += p.changes
+                assignment.update(p.assignment)
+        currents = [b["cost_current"] for b in bands.values()]
+        cost_current = round(sum(currents), 2) if currents and None not in currents else None
+        cost_planned = round(sum(
+            b["cost_current"] if b["hold"] and b["cost_current"] is not None else b["cost_planned"]
+            for b in bands.values()
+        ), 2)
+        hold = bool(proposed) and not changes
         power: dict[str, int] = {}
         if cfg.rf.tx_power_control:
             power = plan_power(rf.power_inputs(inp, min_dbm=cfg.rf.tx_min_dbm), target_dbm=cfg.rf.tx_target_dbm)
         # Radios that still share spectrum with a loud neighbour after the plan.
         final = {k: v.channel for k, v in inp.radios.items()}
-        if not hold:
-            final.update(plan.assignment)
+        final.update(assignment)
         conflicts = []
         for (a, b), lvl in inp.heard.items():
             va, vb = inp.radios[a], inp.radios[b]
@@ -204,13 +229,16 @@ class RfManager:
                 conflicts.append({"a": a, "b": b, "band": va.band, "channels": [final[a], final[b]], "rssi": lvl})
         out = {
             "at": int(time.time()),
-            "changes": plan.changes if not hold else [],
-            "proposed": plan.changes,
+            "changes": changes,
+            "proposed": proposed,
             "power": power,
-            "cost_current": plan.cost_current,
-            "cost_planned": plan.cost_planned,
-            "improvement_pct": plan.improvement_pct,
+            "cost_current": cost_current,
+            "cost_planned": cost_planned,
+            "improvement_pct": (
+                round(100 * (cost_current - cost_planned) / cost_current, 1) if cost_current else 0.0
+            ),
             "hold": hold,
+            "bands": bands,
             "conflicts": conflicts,
             "applied_at": 0,
         }
@@ -390,13 +418,20 @@ class RfManager:
         n = len(plan["proposed"])
         if not n and not applied:
             return plan
+        per_band = "; ".join(
+            f"{b} {d['cost_current']} -> {d['cost_planned']}"
+            + (" (held: below threshold)" if d["hold"] else "")
+            for b, d in plan["bands"].items() if d["proposed"]
+        )
         self.event(
             "rf_plan",
-            f"Channel plan: {n} change{'s' if n != 1 else ''} proposed, "
-            f"interference {plan['cost_current']} -> {plan['cost_planned']}"
-            + (" (kept current channels)" if plan["hold"] else "")
+            f"Channel plan: {n} change{'s' if n != 1 else ''} proposed ({per_band})"
             + (f"; applied {sum(r['ok'] for r in applied)}/{len(applied)}" if applied else ""),
-            data={"proposed": n, "hold": plan["hold"], "applied": len(applied)},
+            data={
+                "proposed": [f"{c['key']} {c['from']}->{c['to']}" for c in plan["proposed"]][:16],
+                "applied": [f"{r['key']} {'ok' if r['ok'] else 'failed'}" for r in applied][:16],
+                "bands": plan["bands"],
+            },
         )
         return plan
 
