@@ -353,3 +353,25 @@ def test_bands_are_held_separately(mgr) -> None:
     # The 5 GHz move is proposed but held: below the threshold on its own band.
     assert plan["bands"]["5g"]["proposed"] == 1 and plan["bands"]["5g"]["hold"] is True
     assert all(c["band"] == "2g" for c in plan["changes"])
+
+
+def test_restarting_moves_go_first_per_ap() -> None:
+    from apctl.rf_service import RfManager
+
+    def v(key, ch, width=20, dfs=(), plan_width=None):
+        host, band = key.split("/")
+        return rf.RadioView(key=key, host=host, band=band, channel=ch, width=width,
+                            plan_width=plan_width or width, dfs=list(dfs))
+
+    radios = {
+        "a/2g": v("a/2g", 1),
+        "a/5g": v("a/5g", 149, 80, dfs=[52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144]),
+        "b/2g": v("b/2g", 11),
+        "b/5g": v("b/5g", 36, 80, plan_width=40),  # width change: restart
+        "c/2g": v("c/2g", 6),
+        "c/5g": v("c/5g", 36, 80),
+    }
+    inp = rf.Inputs(radios=radios, plan_radios=[], weights={}, heard={}, foreign={})
+    moves = {"a/2g": {"channel": 11}, "a/5g": {"channel": 132}, "b/2g": {"channel": 1},
+             "b/5g": {"channel": 44}, "c/2g": {"channel": 1}, "c/5g": {"channel": 149}}
+    assert RfManager._apply_order(moves, inp) == ["a/5g", "a/2g", "b/5g", "b/2g", "c/2g", "c/5g"]
