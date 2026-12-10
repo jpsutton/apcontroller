@@ -44,9 +44,11 @@ UNHEARD_WEIGHT = 0.05
 FOREIGN_FACTOR = 0.5
 # Cost per percent of measured busy time on a candidate channel.
 BUSY_FACTOR = 0.1
-# Cost of moving a radio, plus this much per connected client.
-MOVE_COST = 1.0
-MOVE_COST_PER_CLIENT = 0.5
+# Cost of moving a radio, plus this much per connected client. A move by
+# channel switch announcement costs clients little, but a single scan is a
+# noisy measurement: a move must win by more than that noise.
+MOVE_COST = 5.0
+MOVE_COST_PER_CLIENT = 1.0
 
 
 def weight(rssi: float) -> float:

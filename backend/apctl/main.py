@@ -824,7 +824,20 @@ async def _limit_body_size(request: Request, call_next):
     return await call_next(request)
 
 
+def _setup_logging() -> None:
+    """Send the controller's own INFO messages (events, radio management) to
+    stderr next to uvicorn's; without a handler Python drops everything below
+    WARNING."""
+    logger = logging.getLogger("apctl")
+    if not logger.handlers:
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(levelname)s:     %(name)s: %(message)s"))
+        logger.addHandler(handler)
+        logger.setLevel(logging.INFO)
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
+    _setup_logging()
     settings = settings or Settings()
     app = FastAPI(title="AP Controller", version=__version__, lifespan=lifespan)
     app.state.settings = settings

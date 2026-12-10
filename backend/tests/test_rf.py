@@ -308,3 +308,48 @@ def test_apply_skips_stale_plan(mgr) -> None:
     res = asyncio.run(m.apply(_cfg(), plan))
     assert res[0]["ok"] is False and "no longer allowed" in res[0]["message"]
     assert called == [] and events == []
+
+
+def test_group_foreign_merges_virtual_bssids() -> None:
+    def f(mac, ssid, sig, ch=44, w=80):
+        return {"bssid": mac, "ssid": ssid, "channel": ch, "width": w, "sec": 0, "signal": sig}
+
+    seen = [
+        # One radio, four BSSIDs (first octet varied).
+        f("74:fe:ce:b6:a4:1d", "C&S", -71), f("7a:fe:ce:b6:a4:1d", "C&S_Guest", -72), f("7e:fe:ce:b6:a4:1d", "", -71),
+        # One radio, last nibble varied.
+        f("a4:6b:1f:c4:f5:07", "", -75, 64, 160), f("a4:6b:1f:c4:f5:0a", "Shukla", -75, 64, 160),
+        # Middle octets varied, last two shared.
+        f("18:a5:ff:68:33:19", "TMOBILE", -29, 48), f("18:a5:59:6f:33:19", "", -29, 48),
+        # Same vendor block but a different radio (other level): kept apart.
+        f("50:0f:f5:1a:a1:8c", "Home", -68, 40), f("50:0f:f5:1a:a1:7c", "Home", -77, 40),
+    ]
+    g = rf.group_foreign(seen)
+    assert [(x["ssid"], x["bssids"]) for x in g] == [
+        ("TMOBILE", 2), ("Home", 1), ("C&S, C&S_Guest", 3), ("Shukla", 2), ("Home", 1),
+    ]
+    assert g[0]["signal"] == -29
+
+
+def test_bands_are_held_separately(mgr) -> None:
+    from apctl.channel_plan import PlanRadio, weight
+
+    m, _ = mgr
+    c5 = [36, 40, 44, 48, 149, 153, 157, 161]
+    radios = [
+        # 2.4 GHz: both on 1 and loud: a clear win to split them.
+        PlanRadio("a/2g", "a", "2g", 20, 1, [1, 6, 11]),
+        PlanRadio("b/2g", "b", "2g", 20, 1, [1, 6, 11]),
+        # 5 GHz: only a marginal gain from moving.
+        # (50 -> 42 is 16%: worth more than the move cost, below 20%).
+        PlanRadio("a/5g", "a", "5g", 20, 36, c5, external={c: (50.0 if c == 36 else 42.0) for c in c5}),
+    ]
+    weights = {frozenset(("a/2g", "b/2g")): weight(-50)}
+    inp = rf.Inputs(radios={}, plan_radios=radios, weights=weights, heard={}, foreign={})
+    m.inputs = lambda cfg: inp  # type: ignore[method-assign]
+    plan = m.make_plan(_cfg())
+    assert {c["key"] for c in plan["changes"]} == {"a/2g"} or {c["key"] for c in plan["changes"]} == {"b/2g"}
+    assert plan["bands"]["2g"]["hold"] is False
+    # The 5 GHz move is proposed but held: below the threshold on its own band.
+    assert plan["bands"]["5g"]["proposed"] == 1 and plan["bands"]["5g"]["hold"] is True
+    assert all(c["band"] == "2g" for c in plan["changes"])
