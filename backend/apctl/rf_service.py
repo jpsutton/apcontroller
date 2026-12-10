@@ -256,6 +256,25 @@ class RfManager:
             str(centre_freq(band, c)), str(sec_offset(band, channel, width)), str(txpower), "1" if dfs else "0",
         ]
 
+    @staticmethod
+    def _apply_order(moves: dict[str, dict[str, int]], inp: rf.Inputs) -> list[str]:
+        """Radio keys in the order to move them: per AP, restarts first.
+
+        A live switch (CSA) changes the channel in UCI but not in netifd's
+        copy of the config, so a later ``wifi reload`` on the same AP (which
+        a DFS target or a width change needs) would restart that radio too.
+        Doing the restarting moves first avoids the extra outage.
+        """
+        def restarts(key: str) -> bool:
+            v = inp.radios.get(key)
+            if v is None:
+                return False
+            ch = moves[key].get("channel", v.channel)
+            dfs = any(sub in v.dfs for sub in subchannels(v.band, ch, v.plan_width))
+            return dfs or bool(v.width and v.plan_width != v.width)
+
+        return sorted(moves, key=lambda k: (k.split("/")[0], not restarts(k), k))
+
     async def apply(self, cfg: RootConfig, plan: dict[str, Any] | None = None, *, reason: str = "manual") -> list[dict[str, Any]]:
         """Move radios to a stored plan's channels and powers, one at a time."""
         s = self.state()
@@ -269,7 +288,7 @@ class RfManager:
             moves.setdefault(key, {})["txpower"] = int(dbm)
         results = []
         assigned = s.setdefault("assigned", {})
-        for key in sorted(moves):
+        for key in self._apply_order(moves, inp):
             v = inp.radios.get(key)
             h = hosts.get(key.split("/")[0])
             if v is None or h is None or not h.enabled:
