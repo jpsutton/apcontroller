@@ -37,6 +37,7 @@ from apctl.rf_channels import (
     sec_offset,
     span_of,
     subchannels,
+    valid_channel,
 )
 
 FORMAT = 1
@@ -179,6 +180,27 @@ def group_foreign(seen: list[dict[str, Any]]) -> list[dict[str, Any]]:
 # -- report parsing -----------------------------------------------------------
 
 
+def parse_chanlist(v: Any, band: str) -> list[int]:
+    """Channels of a hostapd ``chanlist`` / UCI ``channels`` value.
+
+    Accepts a string or list of items such as ``"36 40"``, ``"36-48"`` or
+    ``"36,40"``; ranges are expanded to the valid channels of ``band``.
+    """
+    items = v if isinstance(v, list) else [v] if isinstance(v, str) else []
+    out: set[int] = set()
+    for item in items[:64]:
+        if not isinstance(item, str):
+            continue
+        for tok in re.split(r"[\s,]+", item.strip())[:64]:
+            lo, _, hi = tok.partition("-")
+            if not lo.isdigit() or (hi and not hi.isdigit()):
+                continue
+            a, b = int(lo), int(hi or lo)
+            if 0 < a <= b <= 233:
+                out.update(c for c in range(a, b + 1) if valid_channel(band, c))
+    return sorted(out)
+
+
 def _band_of_freq(freq: int) -> tuple[str, int] | None:
     return channel_of(freq)
 
@@ -271,6 +293,16 @@ def parse_report(doc: Any, received_at: float) -> dict[str, Any] | None:
                 "sec": ie.get("sec", 0),
                 "signal": round(sig / 100),
             })
+        scan_error = _text(scan.get("error"), 120)
+        skipped = ""
+        if scan_error and w["channel"]:
+            # Linux does not let a radio leave a DFS channel to scan (outside
+            # ETSI): it must keep listening for radar there.
+            dfs_chans = {a["channel"] for a in allowed if a["dfs"]}
+            span = subchannels(band, w["channel"], w["width"] or 20)
+            if dfs_chans & set(span):
+                skipped = "dfs"
+                scan_error = f"not possible on a DFS channel ({scan_error})"[:120]
         out["radios"][band] = {
             "radio": radio_name,
             "ifnames": w["ifnames"],
@@ -283,8 +315,14 @@ def parse_report(doc: Any, received_at: float) -> dict[str, Any] | None:
             "allowed": allowed,
             "survey": survey,
             "scanned": scan.get("triggered") is True,
-            "scan_error": _text(scan.get("error"), 120),
+            "scan_error": scan_error,
+            "scan_skipped": skipped,
+            # When ``seen`` was measured by a real scan (0: kernel cache only).
+            "seen_at": int(received_at) if scan.get("triggered") is True else 0,
             "seen": seen,
+            # Radar fallback channels: saved in UCI, and running in hostapd.
+            "chanlist_saved": parse_chanlist(rcfg.get("chanlist"), band),
+            "chanlist": parse_chanlist(p.get("chanlist"), band),
         }
     return out
 
@@ -343,6 +381,16 @@ class RadioView:
     country: str = ""
     scanned_at: int = 0
     scanned: bool = False
+    scan_error: str = ""
+    # Why the last scan did not run ("dfs": the radio is on a DFS channel).
+    scan_skipped: str = ""
+    # Radar fallback channels saved on the AP, and the ones hostapd runs with.
+    chanlist_saved: list[int] = field(default_factory=list)
+    chanlist: list[int] = field(default_factory=list)
+
+    def is_dfs(self, channel: int, width: int = 0) -> bool:
+        """True when ``channel`` at ``width`` touches a DFS channel."""
+        return any(sub in self.dfs for sub in subchannels(self.band, channel, width or self.plan_width or 20))
 
 
 def policy(cfg: RootConfig, host: Host, band: str) -> tuple[bool, int, int, int]:
@@ -404,7 +452,12 @@ def build_inputs(
             if r:
                 v.htmode, v.country = r.get("htmode", ""), r.get("country", "")
                 v.scanned = bool(r.get("scanned"))
-                v.scanned_at = _int((reports.get(h.id) or {}).get("at"))
+                # Reports from before seen_at existed: the report time.
+                v.scanned_at = _int(r.get("seen_at")) if "seen_at" in r else _int((reports.get(h.id) or {}).get("at"))
+                v.scan_error = _text(r.get("scan_error"), 120)
+                v.scan_skipped = _text(r.get("scan_skipped"), 16)
+                v.chanlist_saved = [c for c in r.get("chanlist_saved", []) if isinstance(c, int)]
+                v.chanlist = [c for c in r.get("chanlist", []) if isinstance(c, int)]
                 only = rf.channels_2g if band == "2g" else None
                 cands = candidates(r, band, v.plan_width, allow_dfs=rf.allow_dfs, only=only)
                 bad = set((blocked or {}).get(key, []))

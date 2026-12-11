@@ -297,6 +297,11 @@ an unchanged radio is not restarted:
    scanned. Clients stay connected, so scans only run in the maintenance window
    (default 03:00–05:00, controller local time; set `TZ` in a container) or
    with **Scan now**. **Refresh** reads the same data without scanning.
+   A radio on a DFS channel cannot scan: outside ETSI countries Linux does
+   not let it leave the channel it must watch for radar. Its last scan from
+   another channel is kept (for up to 14 days) and shown with its age, and
+   "Who hears whom" marks pairs nobody could measure. The planner treats an
+   unmeasured pair as if the two APs hear each other.
 2. **Plan** (`backend/apctl/channel_plan.py`). The controller recognises its
    own APs in the other APs' scans by their BSSIDs. Two radios on overlapping
    channels cost more the louder they hear each other (relative to the
@@ -320,9 +325,29 @@ an unchanged radio is not restarted:
    planner's choices are not part of the group's configuration.
 
 In mode `auto` the window runs scan, plan and apply once a day. In
-`recommend` it scans and plans, and **Apply plan** moves the radios. If a radio
-leaves a DFS channel the planner gave it (radar), the controller avoids that
-channel on that AP for 24 hours and logs `radar_fallback`.
+`recommend` it scans and plans, and **Apply plan** moves the radios.
+
+**Radar.** When a radio on a DFS channel detects radar, hostapd on the AP must
+leave within seconds, before the controller can act, so the controller decides
+in advance where it goes:
+
+- **Fallback channels.** For every radio on a DFS channel the plan picks a
+  channel that needs no radar check (so the move causes no outage), keeping
+  APs that the same radar may hit apart. It is saved as the radio's
+  `channels` list in `/etc/config/wireless` (hostapd `chanlist`), the only
+  channels hostapd falls back to. Without it hostapd picks one at random.
+  A move onto a DFS channel saves the list with the move. Otherwise applying
+  the plan saves it without a restart, and it takes effect the next time the
+  radio restarts (a deploy that changes the radio, a reboot, a move that
+  needs a restart). The Radio page shows each radio's fallback and whether it
+  is saved and active.
+- **Reaction.** About a minute after a radio leaves its DFS channel the
+  controller logs `radar_fallback` (an alert rule, on by default), avoids that
+  channel on that AP for 24 hours and plans the band again with DFS channels
+  left out. Mode `auto` applies that plan (live channel switches only); mode
+  `recommend` keeps it for **Apply plan**. A radio the plan does not move has
+  its current channel saved on the AP, so a later restart does not take it
+  back to the channel radar was found on.
 
 **Transmit power control** (off by default). It lowers a radio's power until
 its third-loudest managed neighbour hears it at the target level (default

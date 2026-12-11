@@ -2,10 +2,13 @@
 # apctl-radio: move one radio to a new channel, width and/or transmit power.
 # Uploaded and run by the controller's channel planner (backend/apctl/rf_service.py).
 #
-#   apctl-radio BAND CHANNEL FREQ WIDTH CENTER_FREQ1 SEC_OFFSET TXPOWER DFS
+#   apctl-radio BAND CHANNEL FREQ WIDTH CENTER_FREQ1 SEC_OFFSET TXPOWER DFS [FALLBACK]
 #
 # CHANNEL 0 keeps the channel, WIDTH 0 keeps the width, TXPOWER 0 keeps the
-# power. The new values are written to /etc/config/wireless first, so they
+# power. FALLBACK sets the radio's channel list (UCI `channels`, hostapd
+# `chanlist`): when radar hits a DFS channel, hostapd only falls back to a
+# channel in that list. "none" removes the list; "-" or no argument keeps it.
+# The new values are written to /etc/config/wireless first, so they
 # survive a reboot. Then they are applied live where possible:
 #
 # - channel/width: hostapd's switch_chan sends a channel switch announcement
@@ -13,11 +16,15 @@
 #   the target is a DFS channel (which needs a radar check first), the radio
 #   is restarted with `wifi reload` instead.
 # - power alone: `iw ... set txpower`, no restart.
+# - a channel hostapd already runs on (it fell back there after radar) is
+#   only saved, so a later restart does not return to the radar channel.
+# - the fallback list alone is only saved: hostapd reads it when the radio
+#   next restarts. Restarting just for it would mean a new radar check.
 #
 # Prints one "radio: ..." line describing what happened; exits non-zero when
 # the radio could not be found or the change could not be applied.
 
-BAND=$1 CH=$2 FREQ=$3 WIDTH=$4 CF1=$5 SEC=$6 TXP=$7 DFS=$8
+BAND=$1 CH=$2 FREQ=$3 WIDTH=$4 CF1=$5 SEC=$6 TXP=$7 DFS=$8 FALLBACK=${9:--}
 
 case "$BAND" in
 	2g) R=$(uci show wireless | awk -F. '/\.hwmode='\''11g'\''$|\.band='\''2g'\''/{print $2; exit}') ;;
@@ -32,6 +39,7 @@ fi
 CUR_CH=$(uci -q get wireless."$R".channel)
 CUR_HT=$(uci -q get wireless."$R".htmode)
 CUR_TX=$(uci -q get wireless."$R".txpower)
+CUR_FB=$(uci -q get wireless."$R".channels)
 FAM=$(echo "$CUR_HT" | sed -n 's/^\(EHT\|VHT\|HE\|HT\).*/\1/p')
 [ -n "$FAM" ] || FAM=HT
 [ "$BAND" = 2g ] && [ "$FAM" = VHT ] && FAM=HT
@@ -57,11 +65,33 @@ if [ "${TXP:-0}" -gt 0 ] && [ "$TXP" != "$CUR_TX" ]; then
 	uci set wireless."$R".txpower="$TXP"
 	[ "$MOVE" -eq 0 ] && TXONLY=1
 fi
+FBNOTE=""
+case "$FALLBACK" in
+	-) ;;
+	none)
+		if [ -n "$CUR_FB" ]; then
+			uci -q delete wireless."$R".channels
+			FBNOTE="radar fallback list removed"
+		fi
+		;;
+	*)
+		if [ "$FALLBACK" != "$CUR_FB" ]; then
+			uci set wireless."$R".channels="$FALLBACK"
+			FBNOTE="radar fallback channels $FALLBACK saved"
+		fi
+		;;
+esac
 if [ "$MOVE" -eq 0 ] && [ "$TXONLY" -eq 0 ]; then
+	if [ -n "$FBNOTE" ]; then
+		uci commit wireless
+		echo "radio: $R $FBNOTE; active after the radio's next restart"
+		exit 0
+	fi
 	echo "radio: $R unchanged"
 	exit 0
 fi
 uci commit wireless
+[ -n "$FBNOTE" ] && FBNOTE="; $FBNOTE"
 
 IF=$(ubus call network.wireless status 2>/dev/null | jsonfilter -e "@.$R.interfaces[0].ifname" 2>/dev/null)
 
@@ -72,11 +102,18 @@ current_freq() {
 if [ "$TXONLY" -eq 1 ]; then
 	if [ -n "$IF" ] && command -v iw >/dev/null 2>&1 &&
 		iw dev "$IF" set txpower fixed "${TXP}00" 2>/dev/null; then
-		echo "radio: $R transmit power $TXP dBm"
+		echo "radio: $R transmit power $TXP dBm$FBNOTE"
 		exit 0
 	fi
 	wifi reload
-	echo "radio: $R restarted for transmit power $TXP dBm"
+	echo "radio: $R restarted for transmit power $TXP dBm$FBNOTE"
+	exit 0
+fi
+
+# hostapd already runs there (radar made it fall back to this channel): the
+# saved config now matches, nothing else to do.
+if [ -n "$IF" ] && [ "$NEW_HT" = "$CUR_HT" ] && [ "${FREQ:-0}" -gt 0 ] && [ "$(current_freq)" = "$FREQ" ]; then
+	echo "radio: $R channel $CH saved (already running on it)$FBNOTE"
 	exit 0
 fi
 
@@ -103,7 +140,7 @@ if [ "$CSA" -eq 1 ] && [ -n "$IF" ] && [ "${DFS:-0}" -eq 0 ] && [ "${FREQ:-0}" -
 			if [ "$(current_freq)" = "$FREQ" ]; then
 				[ "${TXP:-0}" -gt 0 ] && command -v iw >/dev/null 2>&1 &&
 					iw dev "$IF" set txpower fixed "${TXP}00" 2>/dev/null
-				echo "radio: $R switched to channel $CH ($NEW_HT) without a restart"
+				echo "radio: $R switched to channel $CH ($NEW_HT) without a restart$FBNOTE"
 				exit 0
 			fi
 			i=$((i + 1))
@@ -118,14 +155,14 @@ while [ $i -lt 90 ]; do
 	sleep 2
 	IF=$(ubus call network.wireless status 2>/dev/null | jsonfilter -e "@.$R.interfaces[0].ifname" 2>/dev/null)
 	if [ -n "$IF" ] && [ "$(current_freq)" = "$FREQ" ]; then
-		echo "radio: $R restarted on channel $CH ($NEW_HT)"
+		echo "radio: $R restarted on channel $CH ($NEW_HT)$FBNOTE"
 		exit 0
 	fi
 	i=$((i + 1))
 done
 # DFS channels listen for radar for 1-10 minutes before they transmit.
 if [ "${DFS:-0}" -eq 1 ]; then
-	echo "radio: $R set to DFS channel $CH ($NEW_HT); radar check still running"
+	echo "radio: $R set to DFS channel $CH ($NEW_HT); radar check still running$FBNOTE"
 	exit 0
 fi
 echo "radio: $R set to channel $CH ($NEW_HT) but it is not up on $FREQ MHz yet"

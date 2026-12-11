@@ -18,6 +18,7 @@
 
 import * as ubus from 'ubus';
 import * as nl80211 from 'nl80211';
+import * as fs from 'fs';
 
 const NL = nl80211.const;
 const SCAN_TIMEOUT_MS = 20000;
@@ -78,8 +79,10 @@ function scan(ifname, trigger) {
 		let t0 = mono();
 		let r = nl80211.request(NL.NL80211_CMD_TRIGGER_SCAN, 0,
 			{ dev: ifname, scan_flags: NL.NL80211_SCAN_FLAG_AP });
-		if (r == null && nl80211.error()) {
-			res.error = 'trigger: ' + nl80211.error();
+		// error() clears the error it returns: read it once.
+		let err = nl80211.error();
+		if (r == null && err != null) {
+			res.error = 'trigger: ' + err;
 		}
 		else {
 			let ev = nl80211.waitfor([ NL.NL80211_CMD_NEW_SCAN_RESULTS, NL.NL80211_CMD_SCAN_ABORTED ],
@@ -95,6 +98,14 @@ function scan(ifname, trigger) {
 	}
 	res.bss = scan_results(ifname);
 	return res;
+}
+
+// The chanlist hostapd is running with (radar fallback channels), from the
+// config netifd generated for this phy; null when there is none.
+function running_chanlist(phy) {
+	let conf = phy ? fs.readfile('/var/run/hostapd-' + phy + '.conf') : null;
+	let m = conf ? match(conf, /(^|\n)chanlist=([^\n]*)/) : null;
+	return m ? trim(m[2]) : null;
 }
 
 function freqs(wiphy) {
@@ -143,7 +154,7 @@ for (let name, r in (wl ?? {})) {
 	out.radios[name] = {
 		up: !!r?.up,
 		band: c.band, channel: c.channel, htmode: c.htmode, country: c.country,
-		txpower: c.txpower, disabled: !!c.disabled,
+		txpower: c.txpower, disabled: !!c.disabled, chanlist: c.channels ?? c.chanlist,
 		ifnames: map(r?.interfaces ?? [], (i) => i?.ifname),
 	};
 }
@@ -180,6 +191,7 @@ for (let idx, ifname in first_if) {
 		wiphy: w.wiphy, name: w.name, ifname, freqs: w.freqs,
 		scan: scan(ifname, trigger),
 		survey: survey(ifname),
+		chanlist: running_chanlist(w.name),
 	});
 }
 

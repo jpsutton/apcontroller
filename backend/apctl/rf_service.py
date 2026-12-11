@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from apctl import rf
-from apctl.channel_plan import keep_current, plan_channels, plan_power
+from apctl.channel_plan import keep_current, plan_channels, plan_fallbacks, plan_power
 from apctl.models import Host, RootConfig
 from apctl.poll_service import ssh_kw
 from apctl.rf_channels import centre_channel, centre_freq, freq_of, overlap, sec_offset, span_of, subchannels
@@ -47,9 +47,14 @@ MAX_REPORT_BYTES = 2 * 1024 * 1024
 # channel nobody planned, is taken to have met radar (DFS) or a manual change.
 DRIFT_GRACE_SECS = 300
 RADAR_BLOCK_SECS = 24 * 3600
-# A move onto a DFS channel waits for the radar check (up to 10 minutes on
-# weather-radar channels) before the radio shows the new channel.
-DFS_GRACE_SECS = 900
+# A move onto a DFS channel waits for the radar check (60 s; 10 minutes on
+# the weather-radar channels 120-128 under ETSI) before the radio shows the
+# new channel. Radar found during that check is noticed after these.
+CAC_GRACE_SECS = 150
+WEATHER_CAC_GRACE_SECS = 720
+# Scan results of a radio that cannot scan (on a DFS channel) are kept this
+# long; older ones no longer describe the neighbourhood.
+MAX_CARRY_SECS = 14 * 24 * 3600
 # Do not push the same neighbour list to the same BSS more often than this.
 NR_REPUSH_SECS = 600
 
@@ -152,6 +157,7 @@ class RfManager:
                     doc = None
                 rep = rf.parse_report(doc, time.time())
                 if rep is not None:
+                    self._carry_seen(rep, self.report(h.id))
                     self._write(self._report_path(h.id), rep)
                     row["ok"] = True
                     row["errors"] = [
@@ -168,6 +174,27 @@ class RfManager:
         self.save_state(s)
         return results
 
+    @staticmethod
+    def _carry_seen(rep: dict[str, Any], prev: dict[str, Any] | None) -> None:
+        """Keep the last real scan of radios that could not scan this time.
+
+        A radio on a DFS channel cannot scan at all; without this its networks
+        (and so who hears whom) would vanish from the planner until it leaves
+        the channel. The kept results carry the time they were measured.
+        """
+        now = rep.get("at", 0)
+        for band, r in rep.get("radios", {}).items():
+            if r.get("seen_at"):
+                continue
+            old = ((prev or {}).get("radios") or {}).get(band) or {}
+            # Reports from before seen_at existed: a scanned radio's results
+            # date from the report.
+            at = old.get("seen_at", (prev or {}).get("at", 0) if old.get("scanned") else 0)
+            if at and now - at <= MAX_CARRY_SECS and isinstance(old.get("seen"), list):
+                r["seen"] = old["seen"]
+                r["seen_at"] = at
+                r["scanned"] = True
+
     # -- planning ---------------------------------------------------------------
 
     def _blocked(self, s: dict[str, Any], now: float) -> dict[str, list[int]]:
@@ -183,8 +210,12 @@ class RfManager:
             cfg, self.reports(cfg), self.statuses(cfg), blocked=self._blocked(self.state(), time.time())
         )
 
-    def make_plan(self, cfg: RootConfig) -> dict[str, Any]:
-        """Compute (and store) a channel plan, plus power when that is on."""
+    def make_plan(self, cfg: RootConfig, *, no_dfs: set[str] | frozenset[str] = frozenset()) -> dict[str, Any]:
+        """Compute (and store) a channel plan, plus power when that is on.
+
+        Radios on the bands in ``no_dfs`` only get channels that need no radar
+        check (used right after radar, so the reaction causes no outage).
+        """
         inp = self.inputs(cfg)
         # Bands do not interfere with each other, so each is planned, and
         # judged against the improvement threshold, on its own: a big gain on
@@ -194,7 +225,13 @@ class RfManager:
         changes: list[dict[str, Any]] = []
         proposed: list[dict[str, Any]] = []
         for band in sorted({r.band for r in inp.plan_radios}):
-            p = plan_channels([r for r in inp.plan_radios if r.band == band], inp.weights)
+            radios = [r for r in inp.plan_radios if r.band == band]
+            if band in no_dfs:
+                radios = [
+                    replace(r, candidates=[c for c in r.candidates if not inp.radios[r.key].is_dfs(c, r.width)])
+                    for r in radios
+                ]
+            p = plan_channels(radios, inp.weights)
             held = keep_current(p, cfg.rf.min_improvement_pct)
             bands[band] = {
                 "cost_current": p.cost_current,
@@ -227,9 +264,15 @@ class RfManager:
                 continue
             if overlap(span_of(va.band, final[a], va.plan_width), span_of(vb.band, final[b], vb.plan_width)) > 0:
                 conflicts.append({"a": a, "b": b, "band": va.band, "channels": [final[a], final[b]], "rssi": lvl})
+        fallbacks = self._fallbacks(inp, final)
+        moving = {c["key"] for c in changes}
         out = {
             "at": int(time.time()),
             "changes": changes,
+            "fallbacks": fallbacks,
+            # Radios whose fallback list must be saved on the AP; a radio
+            # being moved gets it with the move.
+            "arm": sorted(k for k, f in fallbacks.items() if not f["saved"] and k not in moving),
             "proposed": proposed,
             "power": power,
             "cost_current": cost_current,
@@ -245,6 +288,35 @@ class RfManager:
         s = self.state()
         s["plan"] = out
         self.save_state(s)
+        return out
+
+    @staticmethod
+    def _fallbacks(inp: rf.Inputs, final: dict[str, int]) -> dict[str, dict[str, Any]]:
+        """Where each radio on a DFS channel goes if radar hits it.
+
+        hostapd picks the new channel itself, at random among the usable ones,
+        unless the radio's ``chanlist`` limits it. The planner picks one
+        channel per radio that needs no radar check (so no outage), keeping
+        APs that may be hit together apart; the list holds that channel's
+        whole block, so hostapd keeps the width.
+        """
+        options: dict[str, list[int]] = {}
+        for key, ch in final.items():
+            v = inp.radios.get(key)
+            if v is None or not ch or not v.enabled or not v.is_dfs(ch):
+                continue
+            options[key] = [c for c in v.candidates if not v.is_dfs(c)]
+        picked = plan_fallbacks(inp.plan_radios, inp.weights, final, options)
+        out: dict[str, dict[str, Any]] = {}
+        for key, ch in sorted(picked.items()):
+            v = inp.radios[key]
+            chans = subchannels(v.band, ch, v.plan_width)
+            out[key] = {
+                "channel": ch,
+                "channels": chans,
+                "saved": v.chanlist_saved == chans,
+                "active": v.chanlist == chans,
+            }
         return out
 
     # -- applying ---------------------------------------------------------------
@@ -270,13 +342,18 @@ class RfManager:
             if v is None:
                 return False
             ch = moves[key].get("channel", v.channel)
-            dfs = any(sub in v.dfs for sub in subchannels(v.band, ch, v.plan_width))
+            dfs = v.is_dfs(ch)
             return dfs or bool(v.width and v.plan_width != v.width)
 
         return sorted(moves, key=lambda k: (k.split("/")[0], not restarts(k), k))
 
     async def apply(self, cfg: RootConfig, plan: dict[str, Any] | None = None, *, reason: str = "manual") -> list[dict[str, Any]]:
-        """Move radios to a stored plan's channels and powers, one at a time."""
+        """Move radios to a stored plan's channels and powers, one at a time.
+
+        Also saves each DFS radio's radar fallback list on its AP: with the
+        move when the radio moves onto a DFS channel (the restart loads it),
+        else on its own (it takes effect when the radio next restarts).
+        """
         s = self.state()
         plan = plan or s.get("plan") or {}
         inp = self.inputs(cfg)
@@ -286,6 +363,10 @@ class RfManager:
             moves.setdefault(c["key"], {})["channel"] = int(c["to"])
         for key, dbm in (plan.get("power") or {}).items():
             moves.setdefault(key, {})["txpower"] = int(dbm)
+        fallbacks = plan.get("fallbacks") or {}
+        for key in plan.get("arm") or []:
+            if key in fallbacks:
+                moves.setdefault(key, {})
         results = []
         assigned = s.setdefault("assigned", {})
         for key in self._apply_order(moves, inp):
@@ -296,6 +377,23 @@ class RfManager:
             m = moves[key]
             ch = m.get("channel", v.channel)
             width = v.plan_width
+            fb = fallbacks.get(key) or {}
+            fb_arg = " ".join(str(c) for c in fb.get("channels", [])) or "-"
+            if not m:
+                # Only the fallback list: no channel, width or power change.
+                rc, out, err = await self._run(h, RADIO, [v.band, "0", "0", "0", "0", "0", "0", "0", fb_arg],
+                                               APPLY_TIMEOUT)
+                msg = (out or err).strip().splitlines()[-1:] or [f"exit {rc}"]
+                row = {"key": key, "host": h.id, "band": v.band, "from": v.channel, "to": v.channel,
+                       "txpower": 0, "ok": rc == 0, "message": msg[0][:200], "fallback": fb.get("channels", [])}
+                results.append(row)
+                self.event(
+                    "channel_changed" if row["ok"] else "channel_change_failed",
+                    f"{h.name or h.id} {v.band}: radar fallback channels {fb_arg} ({reason}): {row['message']}",
+                    host=h.id, severity="info" if row["ok"] else "warning",
+                    data={"band": v.band, "fallback": row["fallback"]},
+                )
+                continue
             # The plan may be old: never move onto a channel the radio may no
             # longer use (radar block, settings changed, regulatory domain).
             if ch != v.channel and ch not in v.candidates:
@@ -303,10 +401,11 @@ class RfManager:
                                 "txpower": m.get("txpower", 0), "ok": False,
                                 "message": f"skipped: channel {ch} is no longer allowed; plan again"})
                 continue
-            dfs = any(sub in v.dfs for sub in subchannels(v.band, ch, width))
+            dfs = v.is_dfs(ch, width)
             self.activity = f"moving {h.name or h.id} {v.band}"
             rc, out, err = await self._run(
-                h, RADIO, self._radio_args(v.band, ch, width, m.get("txpower", 0), dfs), APPLY_TIMEOUT
+                h, RADIO, self._radio_args(v.band, ch, width, m.get("txpower", 0), dfs) + [fb_arg if dfs else "-"],
+                APPLY_TIMEOUT,
             )
             msg = (out or err).strip().splitlines()[-1:] or [f"exit {rc}"]
             ok = rc == 0
@@ -335,24 +434,35 @@ class RfManager:
 
     # -- periodic work ------------------------------------------------------------
 
-    def check_drift(self, cfg: RootConfig, now: float | None = None) -> None:
-        """Note radios that left their assigned channel (radar on DFS)."""
+    @staticmethod
+    def _cac_grace(band: str, channel: int, width: int) -> int:
+        """Seconds a radio moved to a DFS channel may take to show up on it."""
+        weather = any(5600 <= freq_of(band, c) <= 5650 for c in subchannels(band, channel, width or 20))
+        return WEATHER_CAC_GRACE_SECS if weather else CAC_GRACE_SECS
+
+    def check_drift(self, cfg: RootConfig, now: float | None = None) -> list[str]:
+        """Note radios that left their assigned channel (radar on DFS).
+
+        Returns the keys of the radios that radar pushed off a DFS channel.
+        """
         now = now if now is not None else time.time()
         s = self.state()
         assigned = s.get("assigned") or {}
         if not assigned:
-            return
+            return []
         inp = self.inputs(cfg)
         changed = False
+        hits: list[str] = []
         for key, a in list(assigned.items()):
             v = inp.radios.get(key)
-            grace = DFS_GRACE_SECS if a.get("dfs") else DRIFT_GRACE_SECS
-            if v is None or not v.channel or now - a.get("at", 0) < grace:
-                continue
             want = int(a.get("channel", 0))
+            if v is None or not v.channel:
+                continue
+            grace = self._cac_grace(v.band, want, v.plan_width) if a.get("dfs") else DRIFT_GRACE_SECS
+            if now - a.get("at", 0) < grace:
+                continue
             if want and v.channel != want:
-                dfs = any(sub in v.dfs for sub in subchannels(v.band, want, v.plan_width or 20))
-                if dfs:
+                if v.is_dfs(want):
                     s.setdefault("radar", {}).setdefault(key, {})[str(want)] = now + RADAR_BLOCK_SECS
                     self.event(
                         "radar_fallback",
@@ -360,11 +470,67 @@ class RfManager:
                         f"channel {want} is avoided for 24 hours",
                         host=v.host, severity="warning", data={"band": v.band, "from": want, "to": v.channel},
                     )
-                assigned[key] = {"channel": v.channel, "at": int(now)}
+                    hits.append(key)
+                assigned[key] = {"channel": v.channel, "at": int(now), "dfs": v.is_dfs(v.channel)}
                 changed = True
         if changed:
             s["assigned"] = assigned
             self.save_state(s)
+        return hits
+
+    async def handle_radar(self, cfg: RootConfig, hits: list[str]) -> list[dict[str, Any]]:
+        """React to radar: re-plan the band, then save where the radios are.
+
+        hostapd has already moved the radio (to its fallback channel when one
+        was saved). The band is planned again at once, with the hit channel
+        blocked and only channels that need no radar check, so a move costs
+        no outage; mode auto applies it. A radio that is not moved has its
+        current channel saved on the AP, so a later restart does not take it
+        back to the channel radar was found on.
+        """
+        inp = self.inputs(cfg)
+        bands = {inp.radios[k].band for k in hits if k in inp.radios}
+        if not bands:
+            return []
+        plan = self.make_plan(cfg, no_dfs=bands)
+        applied: list[dict[str, Any]] = []
+        band_changes = [c for c in plan["changes"] if c["band"] in bands]
+        if cfg.rf.mode == "auto" and band_changes:
+            applied = await self.apply(cfg, {**plan, "changes": band_changes, "power": {}, "arm": []}, reason="radar")
+        moved = {r["key"] for r in applied if r["ok"]}
+        hosts = {h.id: h for h in cfg.hosts}
+        inp = self.inputs(cfg)
+        for key in hits:
+            v, h = inp.radios.get(key), hosts.get(key.split("/")[0])
+            if key in moved or v is None or h is None or not v.channel:
+                continue
+            if v.is_dfs(v.channel):
+                # hostapd fell back to another DFS channel and is checking it
+                # for radar: a restart now would only start that check over.
+                log.info("%s: on DFS channel %s after radar; not saved", key, v.channel)
+                continue
+            rc, out, err = await self._run(
+                h, RADIO, self._radio_args(v.band, v.channel, v.plan_width, 0, False) + ["-"], APPLY_TIMEOUT
+            )
+            msg = ((out or err).strip().splitlines()[-1:] or [f"exit {rc}"])[0][:200]
+            if rc != 0:
+                self.event("channel_change_failed", f"{h.name or h.id} {v.band}: saving channel {v.channel} "
+                           f"after radar failed: {msg}", host=h.id, severity="warning",
+                           data={"band": v.band, "to": v.channel})
+            else:
+                log.info("%s %s: %s", h.id, v.band, msg)
+        self.event(
+            "rf_plan",
+            f"Channel plan after radar: {len(band_changes)} change{'s' if len(band_changes) != 1 else ''} proposed"
+            + (f"; applied {sum(r['ok'] for r in applied)}/{len(applied)}" if applied else "")
+            + ("" if cfg.rf.mode == "auto" or not band_changes else "; apply it on the Radio page"),
+            data={
+                "proposed": [f"{c['key']} {c['from']}->{c['to']}" for c in band_changes][:16],
+                "applied": [f"{r['key']} {'ok' if r['ok'] else 'failed'}" for r in applied][:16],
+                "bands": {b: plan["bands"][b] for b in bands if b in plan["bands"]},
+            },
+        )
+        return applied
 
     def neighbor_updates(self, cfg: RootConfig) -> dict[str, list[tuple[str, list[list[str]]]]]:
         """Per host, the (ifname, list) pairs whose neighbour report must change.
@@ -432,7 +598,7 @@ class RfManager:
         await self.scan(cfg, trigger=True)
         plan = self.make_plan(cfg)
         applied: list[dict[str, Any]] = []
-        if cfg.rf.mode == "auto" and (plan["changes"] or plan["power"]):
+        if cfg.rf.mode == "auto" and (plan["changes"] or plan["power"] or plan["arm"]):
             applied = await self.apply(cfg, plan, reason="automatic plan")
         n = len(plan["proposed"])
         if not n and not applied:
@@ -465,7 +631,12 @@ class RfManager:
                 log.exception("neighbour report sync failed")
             if cfg.rf.mode == "off":
                 return
-            self.check_drift(cfg, now)
+            hits = self.check_drift(cfg, now)
+            if hits:
+                try:
+                    await self.handle_radar(cfg, hits)
+                except Exception:
+                    log.exception("radar reaction failed")
             lt = time.localtime(now)
             today = time.strftime("%Y-%m-%d", lt)
             s = self.state()
@@ -483,6 +654,8 @@ class RfManager:
         plan = s.get("plan") or None
         planned = {c["key"]: c["to"] for c in (plan or {}).get("proposed", [])}
         power = (plan or {}).get("power") or {}
+        # Fallbacks for where the radios are now (not the plan's targets).
+        fallbacks = self._fallbacks(inp, {k: v.channel for k, v in inp.radios.items()})
         radios = []
         for key in sorted(inp.radios):
             v = inp.radios[key]
@@ -493,18 +666,27 @@ class RfManager:
                 "pinned": v.pinned, "fixed_txpower": v.fixed_txpower, "candidates": v.candidates,
                 "htmode": v.htmode, "country": v.country, "scanned_at": v.scanned_at,
                 "planned": planned.get(key), "planned_txpower": power.get(key),
+                "scan_error": v.scan_error, "scan_skipped": v.scan_skipped,
+                "dfs_channel": v.is_dfs(v.channel) if v.channel else False,
+                "fallback": fallbacks.get(key),
+                "chanlist": v.chanlist, "chanlist_saved": v.chanlist_saved,
             })
+        # Every pair of radios on the same band, measured or not: a pair
+        # nobody measured is shown as such (and planned as if they interfere).
         neighbours = []
-        done = set()
-        for (a, b), lvl in sorted(inp.heard.items()):
-            pair = tuple(sorted((a, b)))
-            if pair in done:
-                continue
-            done.add(pair)
-            neighbours.append({
-                "a": pair[0], "b": pair[1], "band": inp.radios[pair[0]].band,
-                "rssi_ab": inp.heard.get((pair[0], pair[1])), "rssi_ba": inp.heard.get((pair[1], pair[0])),
-            })
+        keys = sorted(k for k, v in inp.radios.items() if v.enabled)
+        for i, a in enumerate(keys):
+            for b in keys[i + 1:]:
+                va, vb = inp.radios[a], inp.radios[b]
+                if va.band != vb.band or va.host == vb.host:
+                    continue
+                neighbours.append({
+                    "a": a, "b": b, "band": va.band,
+                    "rssi_ab": inp.heard.get((a, b)), "rssi_ba": inp.heard.get((b, a)),
+                    "measured_a": va.scanned_at if va.scanned else 0,
+                    "measured_b": vb.scanned_at if vb.scanned else 0,
+                    "skipped_a": va.scan_skipped, "skipped_b": vb.scan_skipped,
+                })
         foreign = {
             k: sorted(v, key=lambda f: -f["signal"])[:12] for k, v in inp.foreign.items()
         }

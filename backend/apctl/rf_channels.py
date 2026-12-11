@@ -56,7 +56,10 @@ def centre_freq(band: str, channel: int) -> int:
 
 def valid_channel(band: str, channel: int) -> bool:
     """True for a 20 MHz channel number that exists on ``band``."""
-    return freq_of(band, channel) > 0 and not (band == "5g" and channel % 4 not in (0, 1))
+    if band == "5g":
+        # 36-144 step 4, 149-177 step 4.
+        return freq_of(band, channel) > 0 and channel % 4 == (0 if channel <= 144 else 1)
+    return freq_of(band, channel) > 0
 
 
 def channel_of(freq: int) -> tuple[str, int] | None:
