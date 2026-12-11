@@ -489,7 +489,7 @@ _ALERT_DEFAULTS: dict[str, tuple[bool, int, list[str]]] = {
     "ntp_failed": (True, 0, ["webhook"]),
     "clock_skew": (False, 60, ["webhook"]),
     "channel_change_failed": (True, 0, ["webhook"]),
-    "radar_fallback": (False, 0, ["webhook"]),
+    "radar_fallback": (True, 0, ["webhook"]),
 }
 
 
