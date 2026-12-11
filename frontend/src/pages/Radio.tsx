@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { apiGet, apiPostJson } from "../api";
 import { useData } from "../data";
 import { bandLabel, fmtAgo, fmtDate } from "../format";
-import type { BandPolicy, RadioOverride, RfApplyResult, RfMode, RfOverview, RfPlan, RfRadio, RfSettings } from "../types";
+import type { BandPolicy, RadioOverride, RfApplyResult, RfFallback, RfMode, RfNeighbor, RfOverview, RfPlan, RfRadio, RfSettings } from "../types";
 import { Empty, errMsg, Icon, Segmented, Switch, useUi } from "../ui";
 
 const BANDS = ["2g", "5g", "6g"] as const;
@@ -37,8 +37,31 @@ function widthLabel(w: number): string {
   return w ? `${w} MHz` : "Keep AP's";
 }
 
+function chanRange(chans: number[]): string {
+  if (!chans.length) return "–";
+  return chans.length === 1 ? String(chans[0]) : `${chans[0]}–${chans[chans.length - 1]}`;
+}
+
+function fallbackState(f: RfFallback): string {
+  if (f.active) return "active";
+  if (f.saved) return "saved; active after the radio next restarts";
+  return "not saved on the AP yet";
+}
+
 function rssi(v: number | null | undefined): string {
   return v === null || v === undefined ? "–" : `${Math.round(v)} dBm`;
+}
+
+function heard(v: number | null, measuredAt: number, skipped: string): string {
+  if (v !== null && v !== undefined) return rssi(v);
+  if (!measuredAt) return skipped === "dfs" ? "not measured (DFS channel)" : "not measured";
+  return "not heard";
+}
+
+function measured(n: RfNeighbor): string {
+  const ats = [n.measured_a, n.measured_b].filter((x) => x > 0);
+  if (!ats.length) return "never";
+  return fmtAgo(Math.round(Date.now() / 1000 - Math.min(...ats)));
 }
 
 export default function RadioPage() {
@@ -106,11 +129,14 @@ export default function RadioPage() {
     const p = ov?.plan;
     if (!p) return;
     const list = force ? p.proposed : p.changes;
-    const n = list.length + Object.keys(p.power).length;
+    const arms = p.arm?.length ?? 0;
+    const n = list.length + Object.keys(p.power).length + arms;
     if (
       !(await confirm({
         title: `Apply ${n} radio change${n === 1 ? "" : "s"}?`,
-        body: "Radios switch channel with a channel switch announcement, so most clients follow without reconnecting. A radio that cannot switch live restarts, which drops its clients for a few seconds. DFS channels listen for radar for 1–10 minutes first.",
+        body:
+          "Radios switch channel with a channel switch announcement, so most clients follow without reconnecting. A radio that cannot switch live restarts, which drops its clients for a few seconds. DFS channels listen for radar for 1–10 minutes first." +
+          (arms ? " Radar fallback channels are saved on the AP without a restart; they take effect when the radio next restarts." : ""),
         confirmLabel: "Apply",
       }))
     )
@@ -211,7 +237,7 @@ export default function RadioPage() {
               <button
                 type="button"
                 className="btn btn-primary"
-                disabled={!!busy || (!p.changes.length && !Object.keys(p.power).length) || !!p.applied_at}
+                disabled={!!busy || (!p.changes.length && !Object.keys(p.power).length && !p.arm?.length) || !!p.applied_at}
                 onClick={() => void apply(false)}
               >
                 {busy === "Apply" && <span className="spinner" aria-hidden="true" />}
@@ -234,6 +260,16 @@ export default function RadioPage() {
             </ul>
           )}
           {!p.proposed.length && !Object.keys(p.power).length && <p className="hint">Every radio is already on its best channel.</p>}
+          {p.fallbacks && Object.keys(p.fallbacks).length > 0 && (
+            <ul className="hint">
+              {Object.entries(p.fallbacks).map(([key, f]) => (
+                <li key={key}>
+                  If radar hits {label(key)}, it moves to channel{f.channels.length > 1 ? "s" : ""} {chanRange(f.channels)} (no
+                  radar check there, so no outage): {p.arm?.includes(key) ? "applying the plan saves this on the AP" : fallbackState(f)}.
+                </li>
+              ))}
+            </ul>
+          )}
           {p.conflicts.length > 0 && (
             <ul className="hint">
               {p.conflicts.map((c) => (
@@ -308,7 +344,11 @@ export default function RadioPage() {
         <div className="card-head">
           <div>
             <h2 id="neigh-h">Who hears whom</h2>
-            <p>Signal level at which each AP hears the other in its scans. Louder than about −82 dBm means they share airtime on a common channel.</p>
+            <p>
+              Signal level at which each AP hears the other in its scans. Louder than about −82 dBm means they share airtime on a
+              common channel. A radio on a DFS channel cannot scan, so its last scan from another channel is used; a pair never
+              measured is planned as if the APs hear each other.
+            </p>
           </div>
         </div>
         <div className="table-wrap">
@@ -320,6 +360,7 @@ export default function RadioPage() {
                 <th scope="col">Access point B</th>
                 <th scope="col">A hears B</th>
                 <th scope="col">B hears A</th>
+                <th scope="col">Measured</th>
               </tr>
             </thead>
             <tbody>
@@ -328,8 +369,9 @@ export default function RadioPage() {
                   <td>{bandLabel(n.band)}</td>
                   <td>{label(n.a)}</td>
                   <td>{label(n.b)}</td>
-                  <td>{rssi(n.rssi_ab)}</td>
-                  <td>{rssi(n.rssi_ba)}</td>
+                  <td>{heard(n.rssi_ab, n.measured_a, n.skipped_a)}</td>
+                  <td>{heard(n.rssi_ba, n.measured_b, n.skipped_b)}</td>
+                  <td>{measured(n)}</td>
                 </tr>
               ))}
             </tbody>
@@ -600,6 +642,18 @@ function RadioRow({
         {r.channel || "–"}
         <span className="hint"> · {r.width || "?"} MHz</span>
         {radar.length > 0 && <span className="chip chip-warn" title="Radar seen; avoided for 24 hours">radar {radar.join(", ")}</span>}
+        {r.dfs_channel && <span className="hint"> · DFS</span>}
+        {r.fallback && (
+          <div className="hint" title={`Radar fallback: ${fallbackState(r.fallback)}`}>
+            radar → {chanRange(r.fallback.channels)} ({r.fallback.active ? "active" : r.fallback.saved ? "after restart" : "not saved"})
+          </div>
+        )}
+        {r.scan_error && (
+          <div className="hint" title={r.scan_error}>
+            {r.scan_skipped === "dfs" ? "no scan on a DFS channel" : `scan failed: ${r.scan_error}`}
+            {r.scanned_at ? `; last scan ${fmtAgo(Math.round(Date.now() / 1000 - r.scanned_at))}` : ""}
+          </div>
+        )}
       </td>
       <td>{r.planned ? <strong>→ {r.planned}</strong> : <span className="muted">–</span>}</td>
       <td>

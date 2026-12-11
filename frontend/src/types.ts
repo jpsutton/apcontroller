@@ -245,6 +245,35 @@ export interface RfRadio {
   scanned_at: number;
   planned: number | null;
   planned_txpower: number | null;
+  scan_error: string;
+  /** Why the last scan did not run: "dfs" = the radio is on a DFS channel. */
+  scan_skipped: string;
+  dfs_channel: boolean;
+  /** Where hostapd goes if radar hits the radio's DFS channel. */
+  fallback: RfFallback | null;
+  /** Fallback channels hostapd runs with, and the ones saved on the AP. */
+  chanlist: number[];
+  chanlist_saved: number[];
+}
+
+export interface RfFallback {
+  channel: number;
+  channels: number[];
+  saved: boolean;
+  active: boolean;
+}
+
+export interface RfNeighbor {
+  a: string;
+  b: string;
+  band: string;
+  rssi_ab: number | null;
+  rssi_ba: number | null;
+  /** When each side last scanned (0 = never). */
+  measured_a: number;
+  measured_b: number;
+  skipped_a: string;
+  skipped_b: string;
 }
 
 export interface RfChange {
@@ -281,6 +310,10 @@ export interface RfPlan {
   results?: RfApplyResult[];
   /** Per band: each band is planned and held against the threshold alone. */
   bands?: Record<string, { cost_current: number | null; cost_planned: number; improvement_pct: number; hold: boolean; proposed: number }>;
+  /** Radar fallback per radio that ends up on a DFS channel. */
+  fallbacks?: Record<string, RfFallback>;
+  /** Radios whose fallback list the plan saves on the AP. */
+  arm?: string[];
 }
 
 export interface RfForeign {
@@ -295,7 +328,7 @@ export interface RfForeign {
 
 export interface RfOverview {
   radios: RfRadio[];
-  neighbors: { a: string; b: string; band: string; rssi_ab: number | null; rssi_ba: number | null }[];
+  neighbors: RfNeighbor[];
   foreign: Record<string, RfForeign[]>;
   plan: RfPlan | null;
   last_scan: { at: number; triggered: boolean; results: { host: string; ok: boolean; error?: string; errors?: string[] }[] } | null;

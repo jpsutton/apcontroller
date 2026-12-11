@@ -157,8 +157,9 @@ def test_scan_plan_apply(mgr) -> None:
     assert res and all(r["ok"] for r in res)
     radio_calls = [c for c in calls if c[1] == "apctl-radio"]
     assert len(radio_calls) == len(plan["changes"])
-    band, ch, freq, width, cf1, sec, txp, dfs = radio_calls[0][2]
+    band, ch, freq, width, cf1, sec, txp, dfs, fb = radio_calls[0][2]
     assert band == "2g" and int(freq) == 2407 + 5 * int(ch) and width == "20" and sec == "0" and dfs == "0"
+    assert fb == "-"
     st = m.state()
     assert st["plan"]["applied_at"] > 0
     assert set(st["assigned"]) == keys
@@ -375,3 +376,137 @@ def test_restarting_moves_go_first_per_ap() -> None:
     moves = {"a/2g": {"channel": 11}, "a/5g": {"channel": 132}, "b/2g": {"channel": 1},
              "b/5g": {"channel": 44}, "c/2g": {"channel": 1}, "c/5g": {"channel": 149}}
     assert RfManager._apply_order(moves, inp) == ["a/5g", "a/2g", "b/5g", "b/2g", "c/2g", "c/5g"]
+
+
+def test_parse_chanlist() -> None:
+    assert rf.parse_chanlist("36 40 44 48", "5g") == [36, 40, 44, 48]
+    assert rf.parse_chanlist("36-48", "5g") == [36, 40, 44, 48]
+    assert rf.parse_chanlist(["149", "153,157"], "5g") == [149, 153, 157]
+    assert rf.parse_chanlist("1-11", "2g") == list(range(1, 12))
+    assert rf.parse_chanlist(None, "5g") == [] and rf.parse_chanlist("x y-", "5g") == []
+
+
+def _on_dfs(doc: dict, ch: int, error: str) -> dict:
+    """An rfscan document whose 5 GHz radio runs on ``ch`` and could not scan."""
+    doc = json.loads(json.dumps(doc))
+    freq = 5000 + 5 * ch
+    for i in doc["ifaces"]:
+        if i["freq"] > 5000:
+            i["freq"] = freq
+    for p in doc["phys"]:
+        if any(f.get("freq", 0) > 5000 for f in p.get("freqs", [])):
+            p["scan"] = {"ifname": p["ifname"], "triggered": False, "error": error, "bss": []}
+            p["chanlist"] = "36 40 44 48"
+    return doc
+
+
+def test_scan_on_dfs_is_labelled_and_keeps_last_results(mgr) -> None:
+    m, _ = mgr
+    good = rf.parse_report(_doc("ap01"), 1000)
+    good["radios"]["5g"]["seen_at"] = 1000
+    good["radios"]["5g"]["seen"] = [{"bssid": "02:00:00:00:00:01", "ssid": "x", "channel": 36,
+                                     "width": 80, "sec": 0, "signal": -60}]
+    rep = rf.parse_report(_on_dfs(_doc("ap01"), 100, "Device or resource busy"), 5000)
+    r5 = rep["radios"]["5g"]
+    assert r5["channel"] == 100 and r5["scan_skipped"] == "dfs"
+    assert r5["scan_error"].startswith("not possible on a DFS channel") and r5["seen_at"] == 0
+    assert r5["chanlist"] == [36, 40, 44, 48] and r5["chanlist_saved"] == []
+    m._carry_seen(rep, good)
+    assert r5["seen_at"] == 1000 and r5["scanned"] and r5["seen"][0]["bssid"] == "02:00:00:00:00:01"
+    # Too old to keep.
+    rep = rf.parse_report(_on_dfs(_doc("ap01"), 100, "busy"), 1000 + 15 * 86400)
+    m._carry_seen(rep, good)
+    assert rep["radios"]["5g"]["seen_at"] == 0
+
+
+def test_radar_fallbacks_are_planned_and_saved(mgr) -> None:
+    from apctl.models import BandPolicy
+
+    m, events = mgr
+    cfg = _cfg()
+    cfg.rf.allow_dfs = True
+    cfg.rf.bands["5g"] = BandPolicy(width=20)
+    for hid, rep in _reports().items():
+        m._write(m._report_path(hid), rep)
+    m.statuses = lambda cfg: {  # type: ignore[method-assign]
+        "host1": {"radios": {"5g": {"channel": 100, "width": 20}}},
+        "host2": {"radios": {"5g": {"channel": 52, "width": 20}}},
+    }
+    plan = m.make_plan(cfg)
+    fb = plan["fallbacks"]
+    assert set(fb) >= {"host1/5g", "host2/5g"}
+    # Non-DFS, and apart: both APs may meet the same radar.
+    assert fb["host1/5g"]["channel"] in (36, 40, 44, 48) and fb["host2/5g"]["channel"] in (36, 40, 44, 48)
+    assert fb["host1/5g"]["channel"] != fb["host2/5g"]["channel"]
+    assert fb["host1/5g"]["channels"] == [fb["host1/5g"]["channel"]]
+    calls: list = []
+
+    async def fake_run(host, script, args, timeout):
+        calls.append((host.id, args))
+        return 0, "radio: radio1 radar fallback channels saved\n", ""
+
+    m._run = fake_run  # type: ignore[method-assign]
+    plan = {**plan, "changes": [c for c in plan["changes"] if c["band"] == "2g"], "power": {}}
+    asyncio.run(m.apply(cfg, plan))
+    arms = [a for _, a in calls if a[0] == "5g"]
+    assert sorted(a[-1] for a in arms) == sorted(str(f["channel"]) for k, f in fb.items() if k.endswith("/5g"))
+    assert all(a[1:8] == ["0"] * 7 for a in arms)
+    # Moving onto a DFS channel carries the list with the move.
+    m.statuses = lambda cfg: {  # type: ignore[method-assign]
+        "host1": {"radios": {"5g": {"channel": 36, "width": 20}}},
+        "host2": {"radios": {"5g": {"channel": 40, "width": 20}}},
+    }
+    calls.clear()
+    asyncio.run(m.apply(cfg, {"changes": [{"key": "host1/5g", "to": 100}],
+                              "fallbacks": {"host1/5g": {"channel": 44, "channels": [44]}}, "arm": []}))
+    (hid, args), = calls
+    assert args[1] == "100" and args[7] == "1" and args[8] == "44"
+
+
+def test_radar_reaction_replans_and_saves_channel(mgr) -> None:
+    m, events = mgr
+    cfg = _cfg()
+    cfg.rf.allow_dfs = True
+    for hid, rep in _reports().items():
+        m._write(m._report_path(hid), rep)
+    now = time.time()
+    m.save_state({"assigned": {"host1/5g": {"channel": 52, "at": now - 200, "dfs": True}}})
+    # hostapd fell back to 36 after radar on 52.
+    m.statuses = lambda cfg: {"host1": {"radios": {"5g": {"channel": 36, "width": 80}}}}  # type: ignore[method-assign]
+    calls: list = []
+
+    async def fake_run(host, script, args, timeout):
+        calls.append((host.id, script, args))
+        if script == "apctl-rfscan.uc":
+            raise AssertionError("no scan on radar")
+        return 0, f"radio: radio1 channel {args[1]} saved (already running on it)\n", ""
+
+    m._run = fake_run  # type: ignore[method-assign]
+    hits = m.check_drift(cfg, now=now)
+    assert hits == ["host1/5g"]
+    asyncio.run(m.handle_radar(cfg, hits))
+    st = m.state()
+    assert "52" in st["radar"]["host1/5g"]
+    # The plan made after radar uses no DFS channel on 5 GHz.
+    assert all(c["to"] in (36, 40, 44, 48) for c in st["plan"]["changes"] if c["band"] == "5g")
+    saves = [a for h, s, a in calls if h == "host1" and a[0] == "5g"]
+    assert saves and saves[-1][1] == "36" and saves[-1][-1] == "-"
+    kinds = [e[0] for e in events]
+    assert kinds[0] == "radar_fallback" and "rf_plan" in kinds
+
+
+def test_dfs_grace_follows_cac_time(mgr) -> None:
+    m, _ = mgr
+    assert m._cac_grace("5g", 52, 80) < 300
+    assert m._cac_grace("5g", 124, 20) >= 600
+
+
+def test_overview_lists_unmeasured_pairs(mgr) -> None:
+    m, _ = mgr
+    cfg = _cfg()
+    for hid, rep in _reports().items():
+        m._write(m._report_path(hid), rep)
+    ov = m.overview(cfg)
+    pairs = {(n["a"], n["b"]): n for n in ov["neighbors"]}
+    assert set(pairs) == {("host1/2g", "host2/2g"), ("host1/5g", "host2/5g")}
+    assert pairs[("host1/2g", "host2/2g")]["rssi_ab"] is not None

@@ -246,6 +246,35 @@ def keep_current(plan: Plan, min_improvement_pct: float) -> bool:
     return plan.improvement_pct < min_improvement_pct
 
 
+def plan_fallbacks(
+    radios: list[PlanRadio],
+    weights: dict[frozenset[str], float],
+    assign: dict[str, int],
+    options: dict[str, list[int]],
+) -> dict[str, int]:
+    """Channel each radio in ``options`` should fall back to after radar.
+
+    ``options`` maps the radios that sit on a DFS channel to the channels they
+    may fall back to (those that need no radar check). Each gets the cheapest
+    one given the foreign networks it hears, the other radios where they are
+    now (``assign``) and the fallbacks already chosen, so that two APs hit by
+    the same radar do not land on the same channel.
+    """
+    radios = sorted(radios, key=lambda r: r.key)
+    model = _Model(radios, weights)
+    where = {k: ch for k, ch in assign.items() if k not in options and k in model.radios}
+    out: dict[str, int] = {}
+    order = sorted(
+        (k for k in options if k in model.radios and options[k]),
+        key=lambda k: (-sum(w for _, w in model.neigh[k]), k),
+    )
+    for k in order:
+        ch = min(options[k], key=lambda c: (model.own_cost(k, c, moves=False) + model.pair_cost(k, c, where), c))
+        out[k] = ch
+        where[k] = ch
+    return out
+
+
 # -- transmit power ----------------------------------------------------------
 
 
